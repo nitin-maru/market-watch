@@ -21,14 +21,22 @@ Requires **Node.js 20.9+** and **Bun 1.5+**.
 
 ## What's in this repository
 
+```
+market-watch/            ← this repository
+├── README.md            ← you are here
+├── LICENSE
+├── spec.md              ← product specification
+├── docs/superpowers/    ← design doc + implementation plan
+└── market-watch/        ← the Next.js app (run commands in here)
+```
+
 | Path | What it is |
 |---|---|
 | [`market-watch/`](market-watch/) | **The app**: source code, tests and the detailed README |
 | [`spec.md`](spec.md) | The original product specification |
 | [`docs/superpowers/specs/`](docs/superpowers/specs/) | The design document for the first build |
 | [`docs/superpowers/plans/`](docs/superpowers/plans/) | The task-by-task implementation plan |
-| [`index.html`](index.html) | A separate, unrelated one-page demo of modern web-platform features (open it directly in a browser) |
-| `CLAUDE.md`, `AGENTS.md` | Guidance notes for AI coding assistants working in this repo |
+| [`LICENSE`](LICENSE) | MIT license |
 
 ## License
 
