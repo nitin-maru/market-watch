@@ -9,6 +9,7 @@ import { DataControls } from "./DataControls";
 import { InstrumentNotes } from "./InstrumentNotes";
 import { ListTabs } from "./ListTabs";
 import { NotificationToggle } from "./NotificationToggle";
+import { PriceChart } from "./PriceChart";
 import { ResetDataButton } from "./ResetDataButton";
 import { RuleList } from "./RuleList";
 import { SearchBox } from "./SearchBox";
@@ -38,6 +39,7 @@ export function Dashboard() {
           <Watchlist key={activeListId} selected={selected} onSelect={setPicked} />
         </div>
         <div className="min-w-0 space-y-6">
+          {selected && <PriceChart key={selected} instrumentId={selected} />}
           {selected && <RuleList key={selected} instrumentId={selected} />}
           {selected && <InstrumentNotes instrumentId={selected} />}
           <AlertHistory />
