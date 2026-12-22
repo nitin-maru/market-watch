@@ -330,7 +330,7 @@ test("exportData returns everything the user owns", async () => {
   expect(d.lists[0].items[0].instrumentId).toBe("NSE:TCS");
   expect(d.rules).toEqual([rule()]);
   expect(d.notes.map((n) => n.id)).toEqual(["instrument:NSE:TCS"]);
-  expect(d.settings).toEqual({ activeListId: "default", notifications: false });
+  expect(d.settings).toEqual({ activeListId: "default", notifications: false, savedScreens: [] });
 });
 
 test("importData replaces everything, in storage and on screen", async () => {
@@ -377,4 +377,46 @@ test("storage closed by a newer tab asks for a reload", async () => {
   expect(s.getState().needsReload).toBe(false);
   close();
   expect(s.getState().needsReload).toBe(true);
+});
+
+// --- research ------------------------------------------------------------
+
+test("saved screens are kept in settings and survive a reload; deleting removes them", async () => {
+  const { s, repo } = await setup();
+  expect(s.saveScreen("Momentum", { minChangePct: 1 })).toEqual({ ok: true });
+  expect(s.getState().screens.map((x) => x.name)).toEqual(["Momentum"]);
+  expect((await repo.loadAll()).settings.savedScreens?.[0].filters).toEqual({ minChangePct: 1 });
+  expect(s.saveScreen(" ", {})).toEqual({ ok: false, error: "Give the screen a name." });
+
+  const again = await setup(repo);
+  expect(again.s.getState().screens.map((x) => x.name)).toEqual(["Momentum"]);
+  again.s.deleteScreen(again.s.getState().screens[0].id);
+  expect(again.s.getState().screens).toEqual([]);
+  expect((await repo.loadAll()).settings.savedScreens).toEqual([]);
+});
+
+test("market watch subscribes to the whole catalog while on", async () => {
+  const repo = createMemoryRepository();
+  await repo.saveList(list("default", "My watchlist", ["NSE:INFY"]));
+  const { s, provider, q } = await setup(repo);
+  expect(provider.ids).toEqual(["NSE:INFY"]);
+
+  s.setMarketWatch(true);
+  expect(provider.ids).toContain("NSE:TCS");
+  expect(provider.ids).toContain("NSE:INFY");
+  provider.emit(q("NSE:TCS", 101));
+  expect(s.quotes.get("NSE:TCS")?.price).toBe(101);
+
+  s.setMarketWatch(false);
+  expect(provider.ids).toEqual(["NSE:INFY"]);
+  provider.emit(q("NSE:SBIN", 99)); // a late message for an instrument no longer followed
+  expect(s.quotes.get("NSE:SBIN")).toBeUndefined();
+});
+
+test("exportData carries saved screens; resetAll clears them", async () => {
+  const { s } = await setup();
+  s.saveScreen("IT", { sectors: ["IT"] });
+  expect(s.exportData().settings.savedScreens?.map((x) => x.name)).toEqual(["IT"]);
+  await s.resetAll();
+  expect(s.getState().screens).toEqual([]);
 });

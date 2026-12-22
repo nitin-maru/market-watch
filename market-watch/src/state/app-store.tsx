@@ -63,6 +63,7 @@ const ACTIONS = [
   "createList", "renameList", "deleteList", "selectList", "addSharedList",
   "saveRule", "deleteRule", "toggleRule", "rearm", "bookmarkRule", "dismissToast",
   "saveNote", "setNotifications", "exportData", "importData", "resetAll",
+  "saveScreen", "deleteScreen", "setMarketWatch",
 ] as const;
 
 export type AppStore = SessionState & Pick<Session, (typeof ACTIONS)[number]> & { source: string };

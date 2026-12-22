@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { buildBackup, parseBackup, BACKUP_FORMAT, MAX_BACKUP_BYTES } from "./backup";
 import type { UserData } from "@/storage/types";
 import type { AlertEvent, AlertRule } from "@/domain/types";
+import type { SavedScreen } from "@/research/screener";
 
 const T = "2026-12-22T05:00:00.000Z";
 const rule: AlertRule = { id: "r1", instrumentId: "NSE:TCS", kind: "target", direction: "above", threshold: 450000, enabled: true, bookmarked: false, createdAt: T };
@@ -71,4 +72,19 @@ test("an active list id that doesn't exist is dropped", () => {
 test("run-time alert baselines are not imported", () => {
   const r = parseBackup(wrap({ ...data, rules: [{ ...rule, lastObserved: { price: 1, at: T } }] }));
   expect(r.ok && r.data.rules[0]).toEqual(rule);
+});
+
+test("saved screens: old backups without them still import; valid ones round-trip; bad ones are rejected", () => {
+  const old = parseBackup(wrap(data));
+  expect(old.ok && old.data.settings.savedScreens).toBeFalsy();
+
+  const screen: SavedScreen = { id: "s1", name: "Momentum", filters: { sectors: ["IT"], minPrice: 100000, minChangePct: 1, near52w: "high", vsSma50: "above" }, createdAt: T };
+  const withScreen = { ...data, settings: { ...data.settings, savedScreens: [screen] } } as UserData;
+  const round = parseBackup(buildBackup(withScreen, T));
+  expect(round.ok && round.data.settings.savedScreens).toEqual([screen]);
+
+  const bad = parseBackup(wrap({ ...data, settings: { savedScreens: [{ ...screen, filters: { minPrice: "abc" } }] } }));
+  expect(!bad.ok && bad.error).toStartWith("This backup has a problem:");
+  const badSector = parseBackup(wrap({ ...data, settings: { savedScreens: [{ ...screen, filters: { sectors: ["Crypto"] } }] } }));
+  expect(badSector.ok).toBe(false);
 });

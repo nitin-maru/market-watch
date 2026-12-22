@@ -4,6 +4,8 @@ import type { QuoteProvider } from "@/feed/provider";
 import { isEmptyNote, noteId, type Note, type NoteDoc } from "@/notes/note";
 import { loadUserState } from "@/storage/load";
 import { HISTORY_LIMIT, type Repository, type Settings, type UserData } from "@/storage/types";
+import { INSTRUMENTS } from "@/data/catalog";
+import { deleteScreen as deleteScreenIn, saveScreen as saveScreenIn, type SavedScreen, type ScreenFilters } from "@/research/screener";
 import { createList, deleteList, MAX_LIST_NAME, MAX_LISTS, newDefaultList, renameList, updateListItems, watchedIds } from "@/watchlist/lists";
 import { addItem, moveItem, removeItem, setPinned } from "@/watchlist/ordering";
 import { setItemTags } from "@/watchlist/tags";
@@ -28,6 +30,7 @@ export type SessionState = {
   toasts: AlertEvent[];
   notes: Readonly<Record<string, Note>>;
   notifications: boolean;
+  screens: SavedScreen[];
 };
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -67,6 +70,11 @@ export type Session = {
   // Notes and settings
   saveNote(id: string, doc: NoteDoc): void;
   setNotifications(enabled: boolean): void;
+  // Research
+  saveScreen(name: string, filters: ScreenFilters): ActionResult;
+  deleteScreen(id: string): void;
+  /** While on, the feed covers every catalog instrument (for movers, heatmap and screener), not just the lists. */
+  setMarketWatch(on: boolean): void;
   // Whole data set
   exportData(): UserData;
   importData(data: UserData): Promise<void>;
@@ -81,6 +89,8 @@ type Options = {
   /** Called with alerts as they fire (e.g. to show browser notifications). */
   onEvents?: (events: AlertEvent[]) => void;
 };
+
+const CATALOG_IDS = INSTRUMENTS.map((i) => i.id);
 
 const activeItems = (lists: Watchlist[], id: string) => lists.find((l) => l.id === id)?.items ?? [];
 
@@ -104,7 +114,7 @@ export function createSession({ provider, openRepository, now = () => new Date()
   const quotes = createQuoteStore();
   const listeners = new Set<() => void>();
   let state: SessionState = {
-    ready: false, persistent: true, needsReload: false, lists: [], activeListId: "", watchlist: [], rules: [], history: [], toasts: [], notes: {}, notifications: false,
+    ready: false, persistent: true, needsReload: false, lists: [], activeListId: "", watchlist: [], rules: [], history: [], toasts: [], notes: {}, notifications: false, screens: [],
   };
 
   // Rules change on every tick (baselines); only visible changes are published to `state`.
@@ -112,6 +122,7 @@ export function createSession({ provider, openRepository, now = () => new Date()
   let repo: Repository | undefined;
   let loading: Promise<void> | undefined;
   let running = false;
+  let marketWatch = false;
   let resetting = false;
   let feedKey = "";
   let watched = new Set<string>();
@@ -130,10 +141,10 @@ export function createSession({ provider, openRepository, now = () => new Date()
   /** User actions before loading finishes would be overwritten by it (or wipe saved data). */
   const canAct = () => state.ready && !resetting;
 
-  const settings = (): Settings => ({ activeListId: state.activeListId, notifications: state.notifications });
+  const settings = (): Settings => ({ activeListId: state.activeListId, notifications: state.notifications, savedScreens: state.screens });
 
   const syncFeed = () => {
-    const ids = running ? watchedIds(state.lists) : [];
+    const ids = !running ? [] : marketWatch ? [...new Set([...watchedIds(state.lists), ...CATALOG_IDS])].sort() : watchedIds(state.lists);
     watched = new Set(ids);
     const key = ids.join(",");
     if (key === feedKey) return;
@@ -229,6 +240,7 @@ export function createSession({ provider, openRepository, now = () => new Date()
       toasts: [],
       notes: Object.fromEntries(data.notes.map((n) => [n.id, n])),
       notifications: data.settings.notifications ?? false,
+      screens: data.settings.savedScreens ?? [],
     });
     syncFeed();
   };
@@ -333,6 +345,27 @@ export function createSession({ provider, openRepository, now = () => new Date()
       persist(repo?.putSettings(settings()));
     },
 
+    saveScreen(name, filters) {
+      if (!canAct()) return { ok: false, error: "Still loading. Try again in a moment." };
+      const r = saveScreenIn(state.screens, name, filters, newId(), now().toISOString());
+      if (!r.ok) return r;
+      setState({ screens: r.screens });
+      persist(repo?.putSettings(settings()));
+      return { ok: true };
+    },
+    deleteScreen(id) {
+      if (!canAct()) return;
+      const screens = deleteScreenIn(state.screens, id);
+      if (screens === state.screens) return;
+      setState({ screens });
+      persist(repo?.putSettings(settings()));
+    },
+    setMarketWatch(on) {
+      if (on === marketWatch) return;
+      marketWatch = on;
+      syncFeed();
+    },
+
     exportData: () => ({
       lists: state.lists,
       rules: rules.map((r) => {
@@ -357,7 +390,7 @@ export function createSession({ provider, openRepository, now = () => new Date()
       resetting = true;
       rules = [];
       const fresh = newDefaultList(now().toISOString());
-      setState({ lists: [fresh], activeListId: fresh.id, rules, history: [], toasts: [], notes: {}, notifications: false });
+      setState({ lists: [fresh], activeListId: fresh.id, rules, history: [], toasts: [], notes: {}, notifications: false, screens: [] });
       syncFeed();
       quotes.clear();
       lastCached.clear();

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { noteDocSchema } from "@/notes/note";
 import { MAX_LIST_NAME, MAX_LISTS } from "@/watchlist/lists";
+import type { Sector } from "@/data/catalog";
+import { MAX_SCREEN_NAME, MAX_SCREENS } from "@/research/screener";
+import { SECTORS } from "@/research/universe";
 import { MAX_TAG_LENGTH, MAX_TAGS } from "@/watchlist/tags";
 
 /**
@@ -56,12 +59,30 @@ export const noteSchema = z.object({
   updatedAt: iso,
 });
 
+const pct = z.number().finite().min(-100).max(10_000);
+
+export const screenFiltersSchema = z.object({
+  sectors: z.array(z.enum(SECTORS as unknown as [Sector, ...Sector[]])).max(SECTORS.length).optional(),
+  minPrice: paise.optional(),
+  maxPrice: paise.optional(),
+  minChangePct: pct.optional(),
+  maxChangePct: pct.optional(),
+  near52w: z.enum(["high", "low"]).optional(),
+  vsSma50: z.enum(["above", "below"]).optional(),
+});
+
+export const savedScreenSchema = z.object({ id, name: z.string().trim().min(1).max(MAX_SCREEN_NAME), filters: screenFiltersSchema, createdAt: iso });
+
 export const userDataSchema = z.object({
   lists: z.array(listSchema).min(1, "needs at least one list").max(MAX_LISTS).refine((xs) => unique(xs, (x) => x.id), "two lists share an id"),
   rules: z.array(ruleSchema).max(5000).refine((xs) => unique(xs, (x) => x.id), "two alerts share an id"),
   history: z.array(eventSchema).max(10_000),
   notes: z.array(noteSchema).max(5000).refine((xs) => unique(xs, (x) => x.id), "two notes share an id"),
-  settings: z.object({ activeListId: id.optional(), notifications: z.boolean().optional() }),
+  settings: z.object({
+    activeListId: id.optional(),
+    notifications: z.boolean().optional(),
+    savedScreens: z.array(savedScreenSchema).max(MAX_SCREENS).refine((xs) => unique(xs, (x) => x.id), "two screens share an id").optional(),
+  }),
 });
 
 /** First problem as "rules.0.threshold: Too small…" for a short, specific error message. */

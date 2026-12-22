@@ -1,10 +1,11 @@
+import type { SavedScreen } from "@/research/screener";
 import type { AlertEvent, AlertRule, Quote, Watchlist } from "@/domain/types";
 import type { Note } from "@/notes/note";
 
 export const HISTORY_LIMIT = 200;
 
 /** Small app preferences, stored as one record. */
-export type Settings = { activeListId?: string; notifications?: boolean };
+export type Settings = { activeListId?: string; notifications?: boolean; savedScreens?: SavedScreen[] };
 
 export type UserData = { lists: Watchlist[]; rules: AlertRule[]; history: AlertEvent[]; notes: Note[]; settings: Settings };
 
