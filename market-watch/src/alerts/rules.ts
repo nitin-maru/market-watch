@@ -28,3 +28,12 @@ export function isAlreadyPast(rule: Pick<AlertRule, "direction" | "threshold">, 
 export function alertTitle(kind: RuleKind): string {
   return kind === "reminder" ? "Your price reminder hit." : "Your target or stop loss hit.";
 }
+
+/**
+ * Apply an editor's changes to the live rule (not the editor's stale copy).
+ * The fired state survives only if the level itself is unchanged.
+ */
+export function applyRuleEdit(live: AlertRule, edit: { kind: RuleKind; direction: Direction; threshold: number }): AlertRule {
+  const sameLevel = live.direction === edit.direction && live.threshold === edit.threshold;
+  return { ...live, ...edit, firedAt: sameLevel ? live.firedAt : undefined, lastObserved: undefined };
+}

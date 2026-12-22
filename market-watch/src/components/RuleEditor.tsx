@@ -37,7 +37,7 @@ export function RuleEditor({ instrumentId, rule, onClose }: { instrumentId: stri
     setTouched(true);
     if (!parsed.ok) return;
     const base = rule ?? createRule({ instrumentId, kind, direction, threshold: parsed.paise }, new Date().toISOString());
-    saveRule({ ...base, kind, direction, threshold: parsed.paise, firedAt: rule && rule.threshold === parsed.paise && rule.direction === direction ? rule.firedAt : undefined });
+    saveRule({ ...base, kind, direction, threshold: parsed.paise });
     onClose();
   };
 

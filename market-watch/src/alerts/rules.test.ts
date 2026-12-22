@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { createRule, defaultDirection, setRuleEnabled, rearmRule, isAlreadyPast, alertTitle } from "./rules";
+import { applyRuleEdit, createRule, defaultDirection, setRuleEnabled, rearmRule, isAlreadyPast, alertTitle } from "./rules";
 
 const T = "2026-12-22T05:00:00.000Z";
 
@@ -34,4 +34,20 @@ test("alertTitle uses the exact copy", () => {
   expect(alertTitle("target")).toBe("Your target or stop loss hit.");
   expect(alertTitle("stopLoss")).toBe("Your target or stop loss hit.");
   expect(alertTitle("reminder")).toBe("Your price reminder hit.");
+});
+
+test("applyRuleEdit with unchanged level keeps the live firedAt (editor opened before fire)", () => {
+  const stale = createRule({ instrumentId: "x", kind: "target", direction: "above", threshold: 100 }, T, "r");
+  const live = { ...stale, firedAt: "2026-12-22T05:01:00.000Z", bookmarked: true, lastObserved: { price: 101, at: T } };
+  const out = applyRuleEdit(live, { kind: "reminder", direction: stale.direction, threshold: stale.threshold });
+  expect(out.firedAt).toBe(live.firedAt);
+  expect(out.kind).toBe("reminder");
+  expect(out.bookmarked).toBe(true);
+  expect(out.lastObserved).toBeUndefined();
+});
+
+test("applyRuleEdit with a new level clears firedAt", () => {
+  const live = { ...createRule({ instrumentId: "x", kind: "target", direction: "above", threshold: 100 }, T, "r"), firedAt: T };
+  expect(applyRuleEdit(live, { kind: "target", direction: "above", threshold: 120 }).firedAt).toBeUndefined();
+  expect(applyRuleEdit(live, { kind: "target", direction: "below", threshold: 100 }).firedAt).toBeUndefined();
 });

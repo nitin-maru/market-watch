@@ -1,10 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { rearmRule, setRuleEnabled } from "@/alerts/rules";
+import { applyRuleEdit, rearmRule, setRuleEnabled } from "@/alerts/rules";
 import type { AlertEvent, AlertRule, Quote, WatchlistItem } from "@/domain/types";
 import { createDemoProvider } from "@/feed/demo-provider";
 import type { MarketStatus, QuoteProvider } from "@/feed/provider";
+import { loadUserState } from "@/storage/load";
 import { openRepository, type Repository } from "@/storage/repository";
 import { HISTORY_LIMIT } from "@/storage/types";
 import { addItem, moveItem, removeItem, setPinned } from "@/watchlist/ordering";
@@ -66,15 +67,18 @@ export function AppStoreProvider(props: { children: React.ReactNode; provider?: 
     setRulesState(next);
   }, []);
   const lastCached = useRef(new Map<string, number>());
+  // User actions before the initial load would be overwritten by it (or wipe saved data), so ignore them.
+  const readyRef = useRef(false);
 
   // Load persisted data once.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const repo = repoRef.current ?? (await openRepository());
-      repoRef.current = repo;
-      const [data, cached] = await Promise.all([repo.loadAll(), repo.loadQuoteCache()]);
+      const injected = repoRef.current;
+      const { repo, data, cached } = await loadUserState(async () => injected ?? (await openRepository()));
       if (cancelled) return;
+      repoRef.current = repo;
+      readyRef.current = true;
       setPersistent(repo.persistent);
       setWatchlist(data.watchlist);
       // Baselines are not trusted across sessions: the first fresh tick re-establishes them.
@@ -134,6 +138,7 @@ export function AppStoreProvider(props: { children: React.ReactNode; provider?: 
   }, [provider]);
 
   const updateWatchlist = useCallback((fn: (l: WatchlistItem[]) => WatchlistItem[]) => {
+    if (!readyRef.current) return;
     setWatchlist((prev) => {
       const next = fn(prev);
       if (next !== prev) void repoRef.current?.saveWatchlist(next);
@@ -143,7 +148,7 @@ export function AppStoreProvider(props: { children: React.ReactNode; provider?: 
 
   const updateRule = useCallback(
     (id: string, fn: (r: AlertRule) => AlertRule) => {
-      const cur = rulesRef.current.find((r) => r.id === id);
+      const cur = readyRef.current ? rulesRef.current.find((r) => r.id === id) : undefined;
       if (!cur) return;
       const next = fn(cur);
       setRules(rulesRef.current.map((r) => (r.id === id ? next : r)));
@@ -169,13 +174,15 @@ export function AppStoreProvider(props: { children: React.ReactNode; provider?: 
     pin: (id, pinned) => updateWatchlist((l) => setPinned(l, id, pinned, new Date().toISOString())),
     move: (id, delta) => updateWatchlist((l) => moveItem(l, id, delta)),
     saveRule: (rule) => {
-      const exists = rulesRef.current.some((r) => r.id === rule.id);
-      // An edited rule starts from a fresh baseline so the edit itself never fires it.
-      const next = { ...rule, lastObserved: undefined };
-      setRules(exists ? rulesRef.current.map((r) => (r.id === rule.id ? next : r)) : [...rulesRef.current, next]);
+      if (!readyRef.current) return;
+      const live = rulesRef.current.find((r) => r.id === rule.id);
+      // Edits apply to the live rule so a fire that happened while the editor was open is kept.
+      const next = live ? applyRuleEdit(live, rule) : { ...rule, lastObserved: undefined };
+      setRules(live ? rulesRef.current.map((r) => (r.id === rule.id ? next : r)) : [...rulesRef.current, next]);
       void repoRef.current?.putRule(next);
     },
     deleteRule: (id) => {
+      if (!readyRef.current) return;
       setRules(rulesRef.current.filter((r) => r.id !== id));
       void repoRef.current?.deleteRule(id);
     },

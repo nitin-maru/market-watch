@@ -5,7 +5,7 @@ import { searchInstruments } from "@/data/catalog";
 import { useAppStore } from "@/state/app-store";
 
 export function SearchBox({ onAdded }: { onAdded?: (id: string) => void }) {
-  const { add, watchlist } = useAppStore();
+  const { add, watchlist, ready } = useAppStore();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
@@ -34,6 +34,7 @@ export function SearchBox({ onAdded }: { onAdded?: (id: string) => void }) {
         aria-autocomplete="list"
         aria-activedescendant={show ? `${listId}-${active}` : undefined}
         autoComplete="off"
+        disabled={!ready}
         placeholder="Search symbol or name…"
         value={query}
         onChange={(e) => {
