@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { sectorOf, type Sector } from "@/data/catalog";
-import { parseRupees } from "@/domain/money";
-import { NEAR_52W_PCT, screen, sma50, type ScreenFilters } from "@/research/screener";
+import { sectorOf } from "@/data/catalog";
+import { EMPTY_FORM, formFromFilters, readScreenForm, type ScreenForm } from "@/research/screen-form";
+import { NEAR_52W_PCT, screen, sma50 } from "@/research/screener";
 import { researchUniverse, SECTORS } from "@/research/universe";
 import { useAllQuotes, useAppStore, useDailyHistories } from "@/state/app-store";
 import { MoverRow } from "./Movers";
@@ -12,40 +12,6 @@ import { TextPromptDialog } from "./TextPromptDialog";
 const UNIVERSE = researchUniverse();
 const IDS = UNIVERSE.map((i) => i.id);
 
-type Form = { sectors: Sector[]; minPrice: string; maxPrice: string; minChange: string; maxChange: string; near52w: "" | "high" | "low"; vsSma50: "" | "above" | "below" };
-const EMPTY: Form = { sectors: [], minPrice: "", maxPrice: "", minChange: "", maxChange: "", near52w: "", vsSma50: "" };
-
-/** Form text → filters, plus a message for each field that can't be read (those fields are ignored). */
-function toFilters(f: Form): { filters: ScreenFilters; errors: Partial<Record<keyof Form, string>> } {
-  const filters: ScreenFilters = {};
-  const errors: Partial<Record<keyof Form, string>> = {};
-  if (f.sectors.length) filters.sectors = f.sectors;
-  for (const [key, target] of [["minPrice", "minPrice"], ["maxPrice", "maxPrice"]] as const) {
-    if (!f[key].trim()) continue;
-    const r = parseRupees(f[key]);
-    if (r.ok && r.paise > 0) filters[target] = r.paise;
-    else errors[key] = "Enter a price like 1,250.50";
-  }
-  for (const [key, target] of [["minChange", "minChangePct"], ["maxChange", "maxChangePct"]] as const) {
-    if (!f[key].trim()) continue;
-    const n = Number(f[key].trim().replace("%", ""));
-    if (Number.isFinite(n) && n >= -100 && n <= 10_000) filters[target] = n;
-    else errors[key] = "Enter a percentage like 1.5 or -2";
-  }
-  if (f.near52w) filters.near52w = f.near52w;
-  if (f.vsSma50) filters.vsSma50 = f.vsSma50;
-  return { filters, errors };
-}
-
-function toForm(x: ScreenFilters): Form {
-  const rupees = (p?: number) => (p === undefined ? "" : (p / 100).toFixed(2));
-  const num = (n?: number) => (n === undefined ? "" : String(n));
-  return {
-    sectors: x.sectors ?? [], minPrice: rupees(x.minPrice), maxPrice: rupees(x.maxPrice),
-    minChange: num(x.minChangePct), maxChange: num(x.maxChangePct), near52w: x.near52w ?? "", vsSma50: x.vsSma50 ?? "",
-  };
-}
-
 const field = "w-full rounded border border-line bg-surface px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 const chip = "rounded-full border px-2.5 py-0.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
@@ -53,13 +19,20 @@ export function Screener({ onSelect }: { onSelect: (id: string) => void }) {
   const { screens, saveScreen, deleteScreen } = useAppStore();
   const quotes = useAllQuotes();
   const histories = useDailyHistories(IDS);
-  const [form, setForm] = useState<Form>(EMPTY);
+  const [form, setForm] = useState<ScreenForm>(EMPTY_FORM);
+  // Announced only when the filters change, not when prices move the count.
+  const [announcement, setAnnouncement] = useState("");
   const [saving, setSaving] = useState(false);
   const saveBtn = useRef<HTMLButtonElement>(null);
   const averages = Object.fromEntries(IDS.map((id) => [id, sma50(histories[id] ?? [])]));
-  const { filters, errors } = toFilters(form);
+  const { filters, errors, canSave } = readScreenForm(form);
   const results = screen(UNIVERSE, quotes, filters, averages);
-  const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
+  const count = (n: number) => `${n} of ${UNIVERSE.length} match`;
+  const change = (next: ScreenForm) => {
+    setForm(next);
+    setAnnouncement(count(screen(UNIVERSE, quotes, readScreenForm(next).filters, averages).length));
+  };
+  const set = (patch: Partial<ScreenForm>) => change({ ...form, ...patch });
 
   const text = (key: "minPrice" | "maxPrice" | "minChange" | "maxChange", label: string, placeholder: string) => (
     <label className="block min-w-0 space-y-0.5">
@@ -77,7 +50,7 @@ export function Screener({ onSelect }: { onSelect: (id: string) => void }) {
           <span className="text-xs text-muted">Saved:</span>
           {screens.map((s) => (
             <span key={s.id} className="flex items-center rounded-full border border-line">
-              <button className={`${chip} border-0`} onClick={() => setForm(toForm(s.filters))}>{s.name}</button>
+              <button className={`${chip} border-0`} onClick={() => change(formFromFilters(s.filters))}>{s.name}</button>
               <button className="rounded-full px-1.5 text-xs text-muted hover:text-down focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" aria-label={`Delete saved screen ${s.name}`} onClick={() => deleteScreen(s.id)}>✕</button>
             </span>
           ))}
@@ -106,7 +79,7 @@ export function Screener({ onSelect }: { onSelect: (id: string) => void }) {
         {text("maxChange", "Max change (%)", "e.g. -1")}
         <label className="col-span-1 block space-y-0.5 sm:col-span-2">
           <span className="text-xs font-medium">52-week range</span>
-          <select className={field} value={form.near52w} onChange={(e) => set({ near52w: e.target.value as Form["near52w"] })}>
+          <select className={field} value={form.near52w} onChange={(e) => set({ near52w: e.target.value as ScreenForm["near52w"] })}>
             <option value="">Any</option>
             <option value="high">Within {NEAR_52W_PCT}% of the 52-week high</option>
             <option value="low">Within {NEAR_52W_PCT}% of the 52-week low</option>
@@ -114,7 +87,7 @@ export function Screener({ onSelect }: { onSelect: (id: string) => void }) {
         </label>
         <label className="col-span-1 block space-y-0.5 sm:col-span-2">
           <span className="text-xs font-medium">50-day average</span>
-          <select className={field} value={form.vsSma50} onChange={(e) => set({ vsSma50: e.target.value as Form["vsSma50"] })}>
+          <select className={field} value={form.vsSma50} onChange={(e) => set({ vsSma50: e.target.value as ScreenForm["vsSma50"] })}>
             <option value="">Any</option>
             <option value="above">Price above its 50-day average</option>
             <option value="below">Price below its 50-day average</option>
@@ -123,9 +96,10 @@ export function Screener({ onSelect }: { onSelect: (id: string) => void }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button ref={saveBtn} onClick={() => setSaving(true)} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2">Save screen</button>
-        <button onClick={() => setForm(EMPTY)} className="rounded-lg px-3 py-1.5 text-sm hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Clear</button>
-        <span aria-live="polite" className="ml-auto text-sm text-muted">{results.length} of {UNIVERSE.length} match</span>
+        <button ref={saveBtn} onClick={() => setSaving(true)} disabled={!canSave} title={canSave ? undefined : "Fix the highlighted fields first"} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2">Save screen</button>
+        <button onClick={() => change(EMPTY_FORM)} className="rounded-lg px-3 py-1.5 text-sm hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Clear</button>
+        <span className="ml-auto text-sm text-muted">{count(results.length)}</span>
+        <span aria-live="polite" className="sr-only">{announcement}</span>
       </div>
 
       {results.length > 0 && (

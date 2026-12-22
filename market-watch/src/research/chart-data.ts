@@ -46,3 +46,8 @@ export function intradaySeries(points: IntradayPoint[]): { time: number; value: 
   }
   return out;
 }
+
+/** Candle colours: up candles are hollow (outline only) and down candles filled, so direction never relies on colour alone. */
+export function candleColors(up: string, down: string) {
+  return { upColor: "transparent", borderUpColor: up, wickUpColor: up, downColor: down, borderDownColor: down, wickDownColor: down };
+}

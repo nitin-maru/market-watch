@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { getInstrument } from "@/data/catalog";
 import { change, formatINR } from "@/domain/money";
 import type { Candle } from "@/domain/types";
-import { averageSeries, candleSeries, intradaySeries, todayCandle, type ChartRange, type DailyRange } from "@/research/chart-data";
+import { averageSeries, candleColors, candleSeries, intradaySeries, todayCandle, type ChartRange, type DailyRange } from "@/research/chart-data";
 import { useDailyHistory, useIntraday, useQuote } from "@/state/app-store";
 
 const RANGES: { id: ChartRange; label: string; long: string }[] = [
@@ -99,9 +99,7 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
       series.current.main = line;
       c.timeScale().applyOptions({ timeVisible: true, secondsVisible: false });
     } else {
-      const candles = c.addSeries(lib.CandlestickSeries, {
-        upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down, priceFormat,
-      });
+      const candles = c.addSeries(lib.CandlestickSeries, { ...candleColors(up, down), priceFormat });
       candles.setData(candleSeries(h, t, range).map(toCandle));
       series.current.main = candles;
       if (showAvg) {

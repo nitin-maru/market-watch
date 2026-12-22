@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Candle } from "@/domain/types";
-import { averageSeries, candleSeries, intradaySeries, RANGE_DAYS, todayCandle } from "./chart-data";
+import { averageSeries, candleColors, candleSeries, intradaySeries, RANGE_DAYS, todayCandle } from "./chart-data";
 import { quote } from "./fixtures.test-util";
 
 const day = (i: number) => new Date(Date.UTC(2025, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
@@ -47,4 +47,13 @@ test("intradaySeries uses UTC seconds and keeps the last price per second", () =
   ]);
   const t = Date.parse("2026-12-22T05:00:00Z") / 1000;
   expect(s).toEqual([{ time: t, value: 2 }, { time: t + 1, value: 3 }]);
+});
+
+test("candle colours: up candles are hollow so direction shows by shape, not colour alone", () => {
+  const c = candleColors("green", "red");
+  expect(c.upColor).toBe("transparent");
+  expect(c.borderUpColor).toBe("green");
+  expect(c.wickUpColor).toBe("green");
+  expect(c.downColor).toBe("red");
+  expect(c.borderDownColor).toBe("red");
 });
