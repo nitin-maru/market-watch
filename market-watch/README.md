@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Market Watch
 
-## Getting Started
+A local-first watchlist and price-alert app for Indian instruments (NSE/BSE equities and major indices). Built with Next.js (App Router), TypeScript, Tailwind CSS and Bun. Product spec: [`../spec.md`](../spec.md).
 
-First, run the development server:
+> **Demo data only.** Prices come from a simulated feed, labelled **Demo** throughout the app. They are not market data. The app is informational. Alerts are monitoring conditions, not orders.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Run
+
+```sh
+bun install
+bun run dev      # http://localhost:3000
+bun test         # domain unit tests
+bun run lint
+bun run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## What works
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- Search a bounded catalog of about 50 instruments; add, remove, pin and reorder them (pinned items sit above a separator).
+- Quote rows show price, change (▲/▼ and sign, not colour alone), IST timestamp and a feed badge: `Demo`, or `Stale` after 10 s without an update.
+- Alerts: reminder, target or stop loss, with an explicit above/below direction. An alert fires once, when an update crosses the level, never on stale data or on the first price it sees. Pause/resume, edit, re-arm, bookmark, delete.
+- In-app popups ("Your target or stop loss hit." / "Your price reminder hit.") announced through a live region, plus an alert history.
+- Everything is saved in IndexedDB in this browser. If storage is blocked, the app runs in memory and says so. "Reset local data" clears it.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Alerts are only evaluated while the tab is open and visible. The demo feed pauses when the tab is hidden.
 
-## Learn More
+## Layout
 
-To learn more about Next.js, take a look at the following resources:
+```
+src/domain      types, paise money helpers, IST time
+src/data        instrument catalog + search
+src/watchlist   pin/reorder logic
+src/feed        QuoteProvider interface, demo provider, freshness
+src/alerts      rule helpers + crossing evaluator
+src/storage     Repository: IndexedDB (idb) with memory fallback
+src/state       processTick + React context store
+src/components  UI
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+All prices are integer **paise** (₹1 = 100).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Adding a real price source
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Implement `QuoteProvider` (`src/feed/provider.ts`) and pass it to `<AppStoreProvider provider={...}>` in `src/app/page.tsx`. A provider that needs secret credentials must go through a small stateless server relay, so secrets never reach the browser (see spec §6.1). Check the provider's display and redistribution terms before showing real data to anyone else.
