@@ -56,7 +56,8 @@ export function AppStoreProvider(props: { children: React.ReactNode; provider?: 
   const [rules, setRulesState] = useState<AlertRule[]>([]);
   const [history, setHistory] = useState<AlertEvent[]>([]);
   const [toasts, setToasts] = useState<AlertEvent[]>([]);
-  const [now, setNow] = useState(() => new Date());
+  // Read the clock only in the browser (effects never run during prerender).
+  const [now, setNow] = useState(() => new Date(0));
 
   // Rules are read synchronously by the tick handler, so keep the latest in a ref.
   const rulesRef = useRef<AlertRule[]>([]);
@@ -119,7 +120,9 @@ export function AppStoreProvider(props: { children: React.ReactNode; provider?: 
 
   // Clock so quotes turn stale without new ticks.
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
+    const tickClock = () => setNow(new Date());
+    tickClock();
+    const id = setInterval(tickClock, 1000);
     return () => clearInterval(id);
   }, []);
 
