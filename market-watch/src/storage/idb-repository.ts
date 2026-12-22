@@ -3,14 +3,22 @@ import type { AlertEvent, AlertRule, Quote, WatchlistItem } from "@/domain/types
 import { HISTORY_LIMIT, type Repository } from "./types";
 
 export const DB_NAME = "market-watch";
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 interface Schema extends DBSchema {
   watchlist: { key: string; value: WatchlistItem };
   rules: { key: string; value: AlertRule };
   history: { key: string; value: AlertEvent; indexes: { at: string } };
   quoteCache: { key: string; value: Quote };
+  // Added in v2; their record shapes are defined by the features that use them.
+  lists: { key: string; value: { id: string } };
+  notes: { key: string; value: { id: string } };
+  holdings: { key: string; value: { instrumentId: string } };
+  settings: { key: string; value: { key: string } };
 }
+
+/** Stores holding the user's own data (everything "Reset local data" clears). */
+const USER_STORES = ["watchlist", "rules", "history", "quoteCache", "lists", "notes", "holdings", "settings"] as const;
 
 function upgrade(db: IDBDatabase, oldVersion: number) {
   // Add `case N:` blocks for future migrations; fall-through is intentional.
@@ -20,6 +28,13 @@ function upgrade(db: IDBDatabase, oldVersion: number) {
       db.createObjectStore("rules", { keyPath: "id" });
       db.createObjectStore("history", { keyPath: "id" }).createIndex("at", "at");
       db.createObjectStore("quoteCache", { keyPath: "instrumentId" });
+    }
+    // falls through
+    case 1: {
+      db.createObjectStore("lists", { keyPath: "id" });
+      db.createObjectStore("notes", { keyPath: "id" });
+      db.createObjectStore("holdings", { keyPath: "instrumentId" });
+      db.createObjectStore("settings", { keyPath: "key" });
     }
   }
 }
@@ -35,8 +50,18 @@ function open(factory: IDBFactory): Promise<IDBPDatabase<Schema>> {
 
 export async function openIdbRepository(factory: IDBFactory): Promise<Repository> {
   const db = await open(factory);
+  const closeListeners = new Set<() => void>();
+  // A newer version of the app wants to upgrade the database: step aside so it isn't blocked.
+  db.addEventListener("versionchange", () => {
+    db.close();
+    closeListeners.forEach((l) => l());
+  });
   return {
     persistent: true,
+    onClose(listener) {
+      closeListeners.add(listener);
+      return () => void closeListeners.delete(listener);
+    },
     async loadAll() {
       const [watchlist, rules, history] = await Promise.all([
         db.getAll("watchlist"),
@@ -74,13 +99,8 @@ export async function openIdbRepository(factory: IDBFactory): Promise<Repository
     },
     loadQuoteCache: () => db.getAll("quoteCache"),
     async clearUserData() {
-      const tx = db.transaction(["watchlist", "rules", "history", "quoteCache"], "readwrite");
-      await Promise.all([
-        tx.objectStore("watchlist").clear(),
-        tx.objectStore("rules").clear(),
-        tx.objectStore("history").clear(),
-        tx.objectStore("quoteCache").clear(),
-      ]);
+      const tx = db.transaction([...USER_STORES], "readwrite");
+      await Promise.all(USER_STORES.map((name) => tx.objectStore(name).clear()));
       await tx.done;
     },
   };

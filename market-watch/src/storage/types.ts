@@ -6,6 +6,8 @@ export type UserData = { watchlist: WatchlistItem[]; rules: AlertRule[]; history
 
 export interface Repository {
   readonly persistent: boolean;
+  /** Called if storage is closed under us (another tab opened a newer app version). Returns an unsubscribe. */
+  onClose(listener: () => void): () => void;
   /** History is returned newest first. */
   loadAll(): Promise<UserData>;
   saveWatchlist(items: WatchlistItem[]): Promise<void>;
