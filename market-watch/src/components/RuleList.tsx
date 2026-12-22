@@ -6,14 +6,17 @@ import { formatINR } from "@/domain/money";
 import { formatTimeIST } from "@/domain/time";
 import type { AlertRule } from "@/domain/types";
 import { useAppStore } from "@/state/app-store";
+import { noteId } from "@/notes/note";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { NoteEditor } from "./NoteEditor";
 import { KIND_LABEL, RuleEditor } from "./RuleEditor";
 import { useReturnFocus } from "./use-return-focus";
 
 const btn = "rounded px-2 py-1 text-sm hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 export function RuleList({ instrumentId }: { instrumentId: string }) {
-  const { rules, toggleRule, deleteRule, rearm, bookmarkRule } = useAppStore();
+  const { rules, toggleRule, deleteRule, rearm, bookmarkRule, notes, saveNote } = useAppStore();
+  const [noteOpen, setNoteOpen] = useState<string>();
   const [editing, setEditing] = useState<AlertRule | "new" | null>(null);
   const [deleting, setDeleting] = useState<AlertRule | null>(null);
   const addBtn = useRef<HTMLButtonElement>(null);
@@ -44,6 +47,8 @@ export function RuleList({ instrumentId }: { instrumentId: string }) {
       ) : (
         <ul className="space-y-2">
           {mine.map((r) => {
+            const nid = noteId.rule(r.id);
+            const ruleLabel = `${KIND_LABEL[r.kind]} ${r.direction === "above" ? "at or above" : "at or below"} ${formatINR(r.threshold)}`;
             const status = r.firedAt ? `Fired ${formatTimeIST(r.firedAt)} IST` : r.enabled ? "Watching" : "Paused";
             return (
               <li key={r.id} className={`rounded-lg border border-line bg-surface px-3 py-2 ${!r.enabled ? "opacity-70" : ""}`}>
@@ -54,7 +59,7 @@ export function RuleList({ instrumentId }: { instrumentId: string }) {
                     <span className="text-muted">{r.direction === "above" ? "≥" : "≤"}</span>{" "}
                     <span className="font-mono tabular-nums">{formatINR(r.threshold)}</span>
                   </span>
-                  <span className={`text-xs font-semibold ${r.firedAt ? "text-accent" : "text-muted"}`}>{status}</span>
+                  <span className={`text-xs font-semibold ${r.firedAt ? "text-accent" : "text-muted"}`}>{notes[nid] && <span className="font-normal">note · </span>}{status}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {r.firedAt ? (
@@ -64,8 +69,14 @@ export function RuleList({ instrumentId }: { instrumentId: string }) {
                   )}
                   <button className={btn} onClick={() => openEditor(r)}>Edit</button>
                   <button className={btn} aria-pressed={r.bookmarked} onClick={() => bookmarkRule(r.id, !r.bookmarked)}>{r.bookmarked ? "Unbookmark" : "Bookmark"}</button>
+                  <button className={btn} aria-expanded={noteOpen === r.id} onClick={() => setNoteOpen(noteOpen === r.id ? undefined : r.id)}>Note</button>
                   <button className={btn} onClick={() => askDelete(r)}>Delete</button>
                 </div>
+                {noteOpen === r.id && (
+                  <div className="mt-2">
+                    <NoteEditor key={nid} label={`Note on alert: ${ruleLabel}`} initial={notes[nid]?.doc} onSave={(doc) => saveNote(nid, doc)} />
+                  </div>
+                )}
               </li>
             );
           })}

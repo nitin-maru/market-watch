@@ -34,22 +34,39 @@ async function seedV1(f: IDBFactory) {
   db.close();
 }
 
-test("schema is version 2", () => {
-  expect(SCHEMA_VERSION).toBe(2);
+test("schema is version 3", () => {
+  expect(SCHEMA_VERSION).toBe(3);
 });
 
-test("upgrading a v1 database keeps saved data and adds the new stores", async () => {
+test("upgrading a v1 database moves the watchlist into a default list and keeps rules", async () => {
   const f = new IDBFactory();
   await seedV1(f);
   const repo = await openRepository(f);
   expect(repo.persistent).toBe(true);
   const all = await repo.loadAll();
-  expect(all.watchlist).toEqual([item]);
+  expect(all.lists.map((l) => [l.id, l.name, l.position, l.items])).toEqual([["default", "My watchlist", 0, [item]]]);
   expect(all.rules).toEqual([rule]);
 
   const db = await req(f.open(DB_NAME, SCHEMA_VERSION));
-  expect([...db.objectStoreNames].sort()).toEqual(["history", "holdings", "lists", "notes", "quoteCache", "rules", "settings", "watchlist"]);
+  expect([...db.objectStoreNames].sort()).toEqual(["history", "holdings", "lists", "notes", "quoteCache", "rules", "settings"]);
   db.close();
+});
+
+test("upgrading a v2 database (watchlist store, empty lists store) also migrates the watchlist", async () => {
+  const f = new IDBFactory();
+  await seedV1(f);
+  const open = f.open(DB_NAME, 2);
+  open.onupgradeneeded = () => {
+    const db = open.result;
+    for (const [name, keyPath] of [["lists", "id"], ["notes", "id"], ["holdings", "instrumentId"], ["settings", "key"]]) db.createObjectStore(name, { keyPath });
+  };
+  (await req(open)).close();
+  const all = await (await openRepository(f)).loadAll();
+  expect(all.lists.map((l) => l.items)).toEqual([[item]]);
+});
+
+test("a fresh database starts with no lists (the app creates the default one)", async () => {
+  expect((await (await openRepository(new IDBFactory())).loadAll()).lists).toEqual([]);
 });
 
 test("an open repository closes and reports it when a newer version opens", async () => {

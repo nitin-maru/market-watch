@@ -5,13 +5,20 @@ import { change, formatINR } from "@/domain/money";
 import { formatTimeIST } from "@/domain/time";
 import type { WatchlistItem } from "@/domain/types";
 import { feedBadge } from "@/feed/freshness";
+import { useRef, useState } from "react";
+import { noteId } from "@/notes/note";
 import { useAppStore, useNow, useQuote } from "@/state/app-store";
+import { parseTags } from "@/watchlist/tags";
 import { FeedBadge } from "./FeedBadge";
+import { TextPromptDialog } from "./TextPromptDialog";
 
 const btn = "rounded p-1.5 text-sm hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-30";
 
-export function QuoteRow({ item, isFirst, isLast, selected, onSelect }: { item: WatchlistItem; isFirst: boolean; isLast: boolean; selected: boolean; onSelect: () => void }) {
-  const { pin, move, remove, rules } = useAppStore();
+export function QuoteRow({ item, canMove, isFirst, isLast, selected, onSelect }: { item: WatchlistItem; canMove: boolean; isFirst: boolean; isLast: boolean; selected: boolean; onSelect: () => void }) {
+  const { pin, move, remove, rules, setTags, notes } = useAppStore();
+  const [editingTags, setEditingTags] = useState(false);
+  const tagsBtn = useRef<HTMLButtonElement>(null);
+  const hasNote = !!notes[noteId.instrument(item.instrumentId)];
   const q = useQuote(item.instrumentId);
   const now = useNow();
   const inst = getInstrument(item.instrumentId);
@@ -29,7 +36,13 @@ export function QuoteRow({ item, isFirst, isLast, selected, onSelect }: { item: 
           <span className="font-semibold">{item.pinned && <span aria-hidden>★ </span>}{label}</span>{" "}
           <span className="text-xs text-muted">{inst?.exchange}</span>
           {ruleCount > 0 && <span className="ml-1 text-xs text-muted">· {ruleCount} alert{ruleCount > 1 ? "s" : ""}</span>}
+          {hasNote && <span className="ml-1 text-xs text-muted">· note</span>}
           <span className="block truncate text-sm text-muted">{inst?.name ?? "Unknown instrument"}</span>
+          {item.tags && item.tags.length > 0 && (
+            <span className="mt-1 flex flex-wrap gap-1">
+              {item.tags.map((t) => <span key={t} className="rounded-full bg-accent/10 px-2 py-0.5 text-xs text-accent">#{t}</span>)}
+            </span>
+          )}
         </button>
         <div className={`shrink-0 text-right ${stale ? "opacity-60" : ""}`}>
           <div className="font-mono text-base font-semibold tabular-nums">{q ? formatINR(q.price) : "—"}</div>
@@ -49,14 +62,34 @@ export function QuoteRow({ item, isFirst, isLast, selected, onSelect }: { item: 
           {q && <span className="truncate">· {q.source}</span>}
         </span>
         <span className="flex items-center">
+          <button ref={tagsBtn} className={btn} aria-label={`Tags for ${label}`} onClick={() => setEditingTags(true)}>Tags</button>
           <button className={btn} aria-pressed={item.pinned} aria-label={`${item.pinned ? "Unpin" : "Pin"} ${label}`} onClick={() => pin(item.instrumentId, !item.pinned)}>
             {item.pinned ? "Unpin" : "Pin"}
           </button>
-          <button className={btn} aria-label={`Move ${label} up`} disabled={isFirst} onClick={() => move(item.instrumentId, -1)}>↑</button>
-          <button className={btn} aria-label={`Move ${label} down`} disabled={isLast} onClick={() => move(item.instrumentId, 1)}>↓</button>
+          <button className={btn} aria-label={`Move ${label} up`} disabled={!canMove || isFirst} onClick={() => move(item.instrumentId, -1)}>↑</button>
+          <button className={btn} aria-label={`Move ${label} down`} disabled={!canMove || isLast} onClick={() => move(item.instrumentId, 1)}>↓</button>
           <button className={btn} aria-label={`Remove ${label}`} onClick={() => remove(item.instrumentId)}>✕</button>
         </span>
       </div>
+      {editingTags && (
+        <TextPromptDialog
+          title={`Tags for ${label}`}
+          label="Tags, separated by commas"
+          hint="For example: IT, long term. Up to 5."
+          initial={(item.tags ?? []).join(", ")}
+          submitLabel="Save"
+          onSubmit={(text) => {
+            const r = parseTags(text);
+            if (!r.ok) return r;
+            setTags(item.instrumentId, r.tags);
+            return { ok: true };
+          }}
+          onClose={() => {
+            setEditingTags(false);
+            requestAnimationFrame(() => tagsBtn.current?.focus());
+          }}
+        />
+      )}
     </li>
   );
 }

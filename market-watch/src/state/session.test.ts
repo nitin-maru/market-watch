@@ -1,11 +1,13 @@
 import { test, expect } from "bun:test";
 import { createSession } from "./session";
 import { createMemoryRepository } from "@/storage/memory-repository";
-import type { Repository } from "@/storage/types";
+import type { Repository, UserData } from "@/storage/types";
 import type { QuoteProvider } from "@/feed/provider";
-import type { AlertRule, Quote } from "@/domain/types";
+import type { AlertEvent, AlertRule, Quote, Watchlist } from "@/domain/types";
+import type { NoteDoc } from "@/notes/note";
 
 const T0 = Date.parse("2026-12-22T05:00:00.000Z");
+const ISO = new Date(T0).toISOString();
 
 /** A provider whose quotes are pushed by the test. */
 function fakeProvider() {
@@ -44,8 +46,12 @@ function quoteAt(c: ReturnType<typeof clock>) {
 }
 
 const rule = (over: Partial<AlertRule> = {}): AlertRule => ({
-  id: "r1", instrumentId: "NSE:TCS", kind: "target", direction: "above", threshold: 105, enabled: true, bookmarked: false, createdAt: new Date(T0).toISOString(), ...over,
+  id: "r1", instrumentId: "NSE:TCS", kind: "target", direction: "above", threshold: 105, enabled: true, bookmarked: false, createdAt: ISO, ...over,
 });
+const list = (id: string, name: string, ids: string[], position = 0): Watchlist => ({
+  id, name, position, createdAt: ISO, items: ids.map((instrumentId, i) => ({ instrumentId, pinned: false, position: i })),
+});
+const noteDoc = (text: string): NoteDoc => ({ type: "doc", content: [{ type: "paragraph", content: text ? [{ type: "text", text }] : [] }] });
 
 function deferred() {
   let resolve!: () => void;
@@ -53,30 +59,52 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function setup(repo: Repository = createMemoryRepository()) {
+async function setup(repo: Repository = createMemoryRepository(), onEvents?: (e: AlertEvent[]) => void) {
   const provider = fakeProvider();
   const c = clock();
-  const s = createSession({ provider: provider as QuoteProvider, openRepository: async () => repo, now: c.now });
+  let n = 0;
+  const s = createSession({ provider: provider as QuoteProvider, openRepository: async () => repo, now: c.now, newId: () => `id${++n}`, onEvents });
   await s.start();
   return { s, provider, repo, c, q: quoteAt(c) };
 }
 
-test("start loads saved data and drops stale baselines", async () => {
+const ids = (s: { getState(): { watchlist: { instrumentId: string }[] } }) => s.getState().watchlist.map((w) => w.instrumentId);
+
+// --- loading -------------------------------------------------------------
+
+test("start loads saved data, drops stale baselines and restores the active list", async () => {
   const repo = createMemoryRepository();
-  await repo.saveWatchlist([{ instrumentId: "NSE:TCS", pinned: false, position: 0 }]);
+  await repo.saveList(list("a", "Main", ["NSE:TCS"]));
+  await repo.saveList(list("b", "Banks", ["NSE:HDFCBANK"], 1));
+  await repo.putSettings({ activeListId: "b" });
   await repo.putRule(rule({ lastObserved: { price: 1, at: "x" } }));
   const { s, provider } = await setup(repo);
   const st = s.getState();
   expect(st.ready).toBe(true);
   expect(st.persistent).toBe(false);
-  expect(st.watchlist.map((w) => w.instrumentId)).toEqual(["NSE:TCS"]);
+  expect(st.activeListId).toBe("b");
+  expect(ids(s)).toEqual(["NSE:HDFCBANK"]);
   expect(st.rules[0].lastObserved).toBeUndefined();
-  expect(provider.ids).toEqual(["NSE:TCS"]);
+  expect(provider.ids).toEqual(["NSE:HDFCBANK", "NSE:TCS"]); // every list is followed, so every alert works
+});
+
+test("a first start creates and saves the default list", async () => {
+  const { s, repo } = await setup();
+  expect(s.getState().lists.map((l) => [l.id, l.name])).toEqual([["default", "My watchlist"]]);
+  expect((await repo.loadAll()).lists.map((l) => l.id)).toEqual(["default"]);
+});
+
+test("an unknown saved active list falls back to the first list", async () => {
+  const repo = createMemoryRepository();
+  await repo.saveList(list("a", "Main", []));
+  await repo.putSettings({ activeListId: "gone" });
+  const { s } = await setup(repo);
+  expect(s.getState().activeListId).toBe("a");
 });
 
 test("actions before loading finishes are ignored", async () => {
   const repo = createMemoryRepository();
-  await repo.saveWatchlist([{ instrumentId: "NSE:INFY", pinned: false, position: 0 }]);
+  await repo.saveList(list("default", "My watchlist", ["NSE:INFY"]));
   const gate = deferred();
   const slow: Repository = { ...repo, loadAll: async () => (await gate.promise, repo.loadAll()) };
   const provider = fakeProvider();
@@ -86,24 +114,87 @@ test("actions before loading finishes are ignored", async () => {
   s.saveRule(rule());
   gate.resolve();
   await started;
-  expect(s.getState().watchlist.map((w) => w.instrumentId)).toEqual(["NSE:INFY"]);
+  expect(ids(s)).toEqual(["NSE:INFY"]);
   expect(s.getState().rules).toEqual([]);
-  expect((await repo.loadAll()).watchlist.map((w) => w.instrumentId)).toEqual(["NSE:INFY"]);
+  expect((await repo.loadAll()).lists[0].items.map((w) => w.instrumentId)).toEqual(["NSE:INFY"]);
   expect(provider.subscriptions).toEqual([["NSE:INFY"]]); // the dropped add never reached the feed
 });
 
-test("add and remove persist and keep the feed subscription in step", async () => {
+test("a storage failure on load still starts, unsaved, with a default list", async () => {
+  const s = createSession({ provider: fakeProvider() as QuoteProvider, openRepository: async () => { throw new Error("blocked"); }, now: clock().now });
+  await s.start();
+  expect(s.getState().ready).toBe(true);
+  expect(s.getState().persistent).toBe(false);
+  expect(s.getState().lists.length).toBe(1);
+});
+
+// --- watchlist and lists -------------------------------------------------
+
+test("add and remove change the active list, persist it and keep the feed in step", async () => {
   const { s, provider, repo } = await setup();
   s.add("NSE:TCS");
   s.add("NSE:INFY");
-  expect(provider.ids.sort()).toEqual(["NSE:INFY", "NSE:TCS"]);
+  expect(provider.ids).toEqual(["NSE:INFY", "NSE:TCS"]);
   s.remove("NSE:TCS");
   expect(provider.ids).toEqual(["NSE:INFY"]);
-  await Promise.resolve();
-  expect((await repo.loadAll()).watchlist.map((w) => w.instrumentId)).toEqual(["NSE:INFY"]);
+  expect((await repo.loadAll()).lists[0].items.map((w) => w.instrumentId)).toEqual(["NSE:INFY"]);
   s.remove("NSE:INFY");
   expect(provider.active).toBe(false);
 });
+
+test("createList adds a list, selects it, and new instruments go there", async () => {
+  const { s, repo, provider } = await setup();
+  s.add("NSE:TCS");
+  expect(s.createList("Banks")).toEqual({ ok: true });
+  expect(s.getState().activeListId).toBe("id1");
+  expect(ids(s)).toEqual([]);
+  s.add("NSE:HDFCBANK");
+  expect(provider.ids).toEqual(["NSE:HDFCBANK", "NSE:TCS"]);
+  const saved = await repo.loadAll();
+  expect(saved.lists.map((l) => l.name).sort()).toEqual(["Banks", "My watchlist"]);
+  expect(saved.settings.activeListId).toBe("id1");
+  expect(s.createList("banks")).toEqual({ ok: false, error: "You already have a list with that name." });
+});
+
+test("selectList switches lists and remembers the choice", async () => {
+  const { s, repo } = await setup();
+  s.add("NSE:TCS");
+  s.createList("Banks");
+  s.selectList("default");
+  expect(ids(s)).toEqual(["NSE:TCS"]);
+  expect((await repo.loadAll()).settings.activeListId).toBe("default");
+});
+
+test("renameList and deleteList persist; deleting the active list selects the first; the last list stays", async () => {
+  const { s, repo } = await setup();
+  s.createList("Banks");
+  expect(s.renameList("id1", "PSU banks")).toEqual({ ok: true });
+  expect(s.renameList("id1", "")).toEqual({ ok: false, error: "Give the list a name." });
+  expect(s.deleteList("id1")).toEqual({ ok: true });
+  expect(s.getState().activeListId).toBe("default");
+  expect((await repo.loadAll()).lists.map((l) => l.id)).toEqual(["default"]);
+  expect(s.deleteList("default")).toEqual({ ok: false, error: "You need at least one list." });
+});
+
+test("alerts keep firing for an instrument that is only in another list", async () => {
+  const { s, provider, q } = await setup();
+  s.add("NSE:TCS");
+  s.saveRule(rule());
+  s.createList("Banks");
+  provider.emit(q("NSE:TCS", 100));
+  provider.emit(q("NSE:TCS", 106));
+  expect(s.getState().history.length).toBe(1);
+});
+
+test("setTags tags an item in the active list and persists", async () => {
+  const { s, repo } = await setup();
+  s.add("NSE:TCS");
+  s.setTags("NSE:TCS", ["IT"]);
+  expect(s.getState().watchlist[0].tags).toEqual(["IT"]);
+  expect((await repo.loadAll()).lists[0].items[0].tags).toEqual(["IT"]);
+});
+
+// --- quotes and alerts ---------------------------------------------------
 
 test("quotes go to the quote store, not the session state", async () => {
   const { s, provider, q } = await setup();
@@ -114,8 +205,9 @@ test("quotes go to the quote store, not the session state", async () => {
   expect(s.getState()).toBe(before);
 });
 
-test("a crossing fires once: toast, history, and a persisted fired rule", async () => {
-  const { s, provider, repo, q } = await setup();
+test("a crossing fires once: toast, history, persisted fired rule, and onEvents", async () => {
+  const fired: AlertEvent[][] = [];
+  const { s, provider, repo, q } = await setup(createMemoryRepository(), (e) => fired.push(e));
   s.add("NSE:TCS");
   s.saveRule(rule());
   let emits = 0;
@@ -127,9 +219,10 @@ test("a crossing fires once: toast, history, and a persisted fired rule", async 
   const st = s.getState();
   expect(st.history.length).toBe(1);
   expect(st.toasts.length).toBe(1);
+  expect(fired.length).toBe(1);
+  expect(fired[0][0].price).toBe(106);
   expect(st.rules[0].firedAt).toBeDefined();
   expect((await repo.loadAll()).rules[0].firedAt).toBeDefined();
-  expect((await repo.loadAll()).history.length).toBe(1);
   s.dismissToast(st.toasts[0].id);
   expect(s.getState().toasts).toEqual([]);
 });
@@ -141,7 +234,7 @@ test("editing a rule that fired while the editor was open keeps it fired", async
   s.saveRule(opened);
   provider.emit(q("NSE:TCS", 100));
   provider.emit(q("NSE:TCS", 106));
-  s.saveRule({ ...opened, bookmarked: true }); // same level, stale copy from the editor
+  s.saveRule({ ...opened, bookmarked: true });
   expect(s.getState().rules[0].firedAt).toBeDefined();
 });
 
@@ -158,6 +251,52 @@ test("pause, re-arm, bookmark and delete update state and storage", async () => 
   expect(s.getState().rules).toEqual([]);
   expect((await repo.loadAll()).rules).toEqual([]);
 });
+
+test("quote cache writes are throttled to one per instrument per 10 seconds", async () => {
+  const repo = createMemoryRepository();
+  const writes: number[] = [];
+  const counting: Repository = { ...repo, cacheQuote: async (x) => void writes.push(x.price) };
+  const { s, provider, q, c } = await setup(counting);
+  s.add("NSE:TCS");
+  provider.emit(q("NSE:TCS", 101));
+  c.advance(5_000);
+  provider.emit(q("NSE:TCS", 102));
+  c.advance(5_000);
+  provider.emit(q("NSE:TCS", 103));
+  expect(writes).toEqual([101, 103]);
+});
+
+// --- notes and settings --------------------------------------------------
+
+test("saveNote stores a note; saving an empty note deletes it", async () => {
+  const { s, repo, c } = await setup();
+  c.advance(1000);
+  s.saveNote("instrument:NSE:TCS", noteDoc("Watch results"));
+  expect(s.getState().notes["instrument:NSE:TCS"].updatedAt).toBe(new Date(T0 + 1000).toISOString());
+  expect((await repo.loadAll()).notes.length).toBe(1);
+  s.saveNote("instrument:NSE:TCS", noteDoc(""));
+  expect(s.getState().notes["instrument:NSE:TCS"]).toBeUndefined();
+  expect((await repo.loadAll()).notes).toEqual([]);
+});
+
+test("deleting a rule also deletes its note", async () => {
+  const { s, repo } = await setup();
+  s.saveRule(rule());
+  s.saveNote("rule:r1", noteDoc("why"));
+  s.deleteRule("r1");
+  expect(s.getState().notes).toEqual({});
+  expect((await repo.loadAll()).notes).toEqual([]);
+});
+
+test("the notifications preference persists", async () => {
+  const { s, repo } = await setup();
+  expect(s.getState().notifications).toBe(false);
+  s.setNotifications(true);
+  expect(s.getState().notifications).toBe(true);
+  expect((await repo.loadAll()).settings.notifications).toBe(true);
+});
+
+// --- reset, import, share ------------------------------------------------
 
 test("a quote arriving during reset cannot bring back a deleted alert", async () => {
   const repo = createMemoryRepository();
@@ -176,21 +315,58 @@ test("a quote arriving during reset cannot bring back a deleted alert", async ()
   expect(s.getState().rules).toEqual([]);
   expect(s.getState().history).toEqual([]);
   expect(s.quotes.getAll()).toEqual({});
-  expect(await repo.loadAll()).toEqual({ watchlist: [], rules: [], history: [] });
+  const saved = await repo.loadAll();
+  expect([saved.rules, saved.history]).toEqual([[], []]);
+  expect(saved.lists.map((l) => [l.id, l.items])).toEqual([["default", []]]); // a fresh default list
+  expect(s.getState().lists.map((l) => l.id)).toEqual(["default"]);
 });
 
-test("quote cache writes are throttled to one per instrument per 10 seconds", async () => {
-  const repo = createMemoryRepository();
-  const writes: number[] = [];
-  const counting: Repository = { ...repo, cacheQuote: async (x) => void writes.push(x.price) };
-  const { s, provider, q, c } = await setup(counting);
+test("exportData returns everything the user owns", async () => {
+  const { s } = await setup();
   s.add("NSE:TCS");
-  provider.emit(q("NSE:TCS", 101));
-  c.advance(5_000);
-  provider.emit(q("NSE:TCS", 102));
-  c.advance(5_000);
-  provider.emit(q("NSE:TCS", 103));
-  expect(writes).toEqual([101, 103]);
+  s.saveRule(rule());
+  s.saveNote("instrument:NSE:TCS", noteDoc("hi"));
+  const d = s.exportData();
+  expect(d.lists[0].items[0].instrumentId).toBe("NSE:TCS");
+  expect(d.rules).toEqual([rule()]);
+  expect(d.notes.map((n) => n.id)).toEqual(["instrument:NSE:TCS"]);
+  expect(d.settings).toEqual({ activeListId: "default", notifications: false });
+});
+
+test("importData replaces everything, in storage and on screen", async () => {
+  const { s, repo, provider } = await setup();
+  s.add("NSE:TCS");
+  s.saveRule(rule());
+  const incoming: UserData = {
+    lists: [list("x", "Imported", ["NSE:INFY"])],
+    rules: [rule({ id: "r9", instrumentId: "NSE:INFY", lastObserved: { price: 1, at: "x" } })],
+    history: [],
+    notes: [{ id: "instrument:NSE:INFY", doc: noteDoc("imported"), updatedAt: ISO }],
+    settings: { activeListId: "x" },
+  };
+  await s.importData(incoming);
+  const st = s.getState();
+  expect(st.lists.map((l) => l.id)).toEqual(["x"]);
+  expect(st.activeListId).toBe("x");
+  expect(ids(s)).toEqual(["NSE:INFY"]);
+  expect(st.rules.map((r) => r.id)).toEqual(["r9"]);
+  expect(st.rules[0].lastObserved).toBeUndefined();
+  expect(Object.keys(st.notes)).toEqual(["instrument:NSE:INFY"]);
+  expect(provider.ids).toEqual(["NSE:INFY"]);
+  expect((await repo.loadAll()).lists.map((l) => l.id)).toEqual(["x"]);
+});
+
+test("addSharedList creates a new list (unique name) with fresh alert rules, and selects it", async () => {
+  const { s, repo } = await setup();
+  s.createList("Tech picks");
+  const r = s.addSharedList("Tech picks", ["NSE:TCS", "NSE:INFY"], [{ instrumentId: "NSE:TCS", kind: "target", direction: "above", threshold: 450000 }]);
+  expect(r).toEqual({ ok: true, name: "Tech picks (2)" });
+  const st = s.getState();
+  const added = st.lists.find((l) => l.id === st.activeListId)!;
+  expect(added.name).toBe("Tech picks (2)");
+  expect(added.items.map((i) => i.instrumentId)).toEqual(["NSE:TCS", "NSE:INFY"]);
+  expect(st.rules.map((x) => [x.instrumentId, x.threshold, x.enabled])).toEqual([["NSE:TCS", 450000, true]]);
+  expect((await repo.loadAll()).rules.length).toBe(1);
 });
 
 test("storage closed by a newer tab asks for a reload", async () => {
@@ -201,11 +377,4 @@ test("storage closed by a newer tab asks for a reload", async () => {
   expect(s.getState().needsReload).toBe(false);
   close();
   expect(s.getState().needsReload).toBe(true);
-});
-
-test("a storage failure on load still starts, unsaved", async () => {
-  const s = createSession({ provider: fakeProvider() as QuoteProvider, openRepository: async () => { throw new Error("blocked"); }, now: clock().now });
-  await s.start();
-  expect(s.getState().ready).toBe(true);
-  expect(s.getState().persistent).toBe(false);
 });

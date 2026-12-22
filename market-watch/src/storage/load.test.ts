@@ -8,7 +8,7 @@ test("loadUserState falls back to memory when loadAll rejects", async () => {
   const broken: Repository = { ...createMemoryRepository(), persistent: true, loadAll: () => Promise.reject(new Error("UnknownError")) };
   const out = await loadUserState(async () => broken);
   expect(out.repo.persistent).toBe(false);
-  expect(out.data).toEqual({ watchlist: [], rules: [], history: [] });
+  expect(out.data).toEqual({ lists: [], rules: [], history: [], notes: [], settings: {} });
   expect(out.cached).toEqual([]);
 });
 

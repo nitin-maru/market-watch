@@ -97,6 +97,18 @@ If you read this codebase from top to bottom, you will see real-world examples o
 - 📌 **Pin** important items. Pinned items sit in their own section above a divider.
 - ↕️ **Reorder** items with ↑ / ↓ buttons. Items move only within their own section.
 - ✕ **Remove** items you no longer need.
+- 🗂 **Several watchlists** (up to 10), shown as tabs like in Kite. Create, rename, switch and delete them. Alerts keep working for instruments in *any* list, not just the one on screen.
+- 🏷 **Tags.** Give each item up to 5 tags (for example `IT, long term`), then filter the list with the tag chips. Reordering is paused while a filter is on, so items never jump past hidden rows.
+
+### Notes
+- 📝 **Rich-text notes** for each instrument, and for each alert (the **Note** button on an alert), written with [TipTap](https://tiptap.dev).
+- Only simple formatting is allowed: bold, italic, inline code, headings 1–3, bullet and numbered lists, code blocks and dividers. Notes save automatically as you type.
+- Notes are stored as validated JSON, never as HTML, so a note can't inject code into the page.
+
+### Backup and sharing
+- 💾 **Export backup** downloads everything (lists, alerts, notes, history) as a `.json` file. **Import backup** checks the file carefully, shows you what it contains, and asks before it **replaces** your current data.
+- 🔗 **Share** a list as a link. You choose whether to include your alert levels and your notes. The whole list lives inside the link (after `#s=`), so nothing is uploaded anywhere. Whoever opens the link sees a read-only copy and can click **Add to my lists**.
+- ⚠️ Anyone with a share link can see what you put in it, and a link can't be withdrawn once sent. Alert notes are never included.
 
 ### Live (simulated) prices
 - Prices update every **1.5 seconds** and move by at most ±0.3% per tick.
@@ -118,6 +130,7 @@ If you read this codebase from top to bottom, you will see real-world examples o
 ### Notifications and history
 - An in-app popup appears with the message **"Your target or stop loss hit."** or **"Your price reminder hit."** It is announced to screen readers and closes itself after 8 seconds.
 - An **Alert history** panel keeps the most recent 200 fired alerts.
+- 🔔 Optional **browser notifications**: tick **Browser notifications** at the bottom of the page and allow them when the browser asks. A system notification then appears when an alert fires while you're looking at another tab or app. The in-app popup still appears as well.
 
 ### Storage
 - Everything is saved in your browser (IndexedDB). It survives reloads and restarts.
@@ -137,6 +150,8 @@ If you read this codebase from top to bottom, you will see real-world examples o
 | [Tailwind CSS](https://tailwindcss.com/) | 4.3 | Utility classes for styling, with design tokens in one CSS file. |
 | [Bun](https://bun.sh/) | 1.5 | A fast package manager **and** the test runner (`bun test`). |
 | [idb](https://github.com/jakearchibald/idb) | 8.x | A tiny promise-based wrapper that makes IndexedDB pleasant to use. |
+| [TipTap](https://tiptap.dev/) | 3.x | Rich-text editor for notes. Notes are saved as JSON, not HTML. |
+| [zod](https://zod.dev/) | 4.x | Checks backup files and share links field by field before the app trusts them. |
 | [fake-indexeddb](https://github.com/dumbmatter/fakeIndexedDB) | 6.x | An in-memory IndexedDB, so storage can be tested without a browser. |
 | ESLint | 10 | Code-quality checks. |
 
@@ -302,7 +317,12 @@ Try this five-minute walkthrough to see every feature.
 7. **Re-arm.** Click **Re-arm** to let the alert fire again on the next crossing.
 8. **Reload the page.** Your watchlist, alerts and history are all still there.
 9. **Watch "Stale".** Switch to a different browser tab for more than 10 seconds, then come back. The badges briefly show **Stale** until fresh prices arrive.
-10. **Clean up.** Click **Reset local data** → **Delete** to remove everything.
+10. **Make a second list.** Click **+ New list**, call it `Banks`, and add `hdfc bank` and `sbin`. Switch between the tabs. Each list keeps its own order and pins.
+11. **Tag and filter.** Back in your first list, click **Tags** on TCS and type `IT, long term`. Click the **#IT** chip to show only tagged rows, then **All**.
+12. **Write a note.** With TCS selected, type in **Notes on TCS**. Try **B**, **H2** and the bullet list. Notes save by themselves ("Saved").
+13. **Share.** Click **Share** under the list tabs, tick **My alert levels**, then **Copy link**. Open the link in a new tab: you'll see a read-only preview with **Add to my lists**.
+14. **Back up.** Click **Export backup** to download a `.json` file. **Import backup** puts it back (after a confirmation).
+15. **Clean up.** Click **Reset local data** → **Delete** to remove everything.
 
 ---
 
@@ -332,7 +352,19 @@ market-watch/
     │   └── catalog.ts      # the ~50 instruments, demo base prices, search ranking
     │
     ├── watchlist/
-    │   └── ordering.ts     # add / remove / pin / move logic
+    │   ├── ordering.ts     # add / remove / pin / move logic
+    │   ├── lists.ts        # create / rename / delete named watchlists
+    │   └── tags.ts         # parse tags, filter by tag
+    │
+    ├── notes/
+    │   └── note.ts         # note format: allow-listed TipTap JSON, checked with zod
+    │
+    ├── backup/
+    │   ├── schema.ts       # zod schemas that check every imported field
+    │   └── backup.ts       # build / read backup files
+    │
+    ├── share/
+    │   └── snapshot.ts     # encode / decode the #s= share link
     │
     ├── feed/               # where prices come from
     │   ├── provider.ts     #   QuoteProvider interface (the "plug")
@@ -342,7 +374,8 @@ market-watch/
     │
     ├── alerts/
     │   ├── rules.ts        #   create / edit / re-arm rules, popup titles
-    │   └── evaluator.ts    #   decides whether a price update fires an alert
+    │   ├── evaluator.ts    #   decides whether a price update fires an alert
+    │   └── notify.ts       #   browser-notification text and when to show one
     │
     ├── storage/            # saving to the browser
     │   ├── types.ts        #   Repository interface
@@ -360,7 +393,8 @@ market-watch/
     └── components/         # React UI
         ├── Dashboard.tsx   #   overall page layout
         ├── SearchBox.tsx   #   accessible search combobox
-        ├── Watchlist.tsx   #   Pinned / divider / Watchlist sections
+        ├── ListTabs.tsx    #   watchlist tabs + rename / share / delete
+        ├── Watchlist.tsx   #   tag filter, Pinned / divider / Watchlist sections
         ├── QuoteRow.tsx    #   one instrument row
         ├── FeedBadge.tsx   #   Demo / Stale badge
         ├── StatusBar.tsx   #   market status, data source, storage warning
@@ -368,6 +402,14 @@ market-watch/
         ├── RuleEditor.tsx  #   add / edit alert dialog
         ├── AlertToaster.tsx#   popups when alerts fire
         ├── AlertHistory.tsx#   list of fired alerts
+        ├── NoteEditor.tsx  #   TipTap editor with toolbar and autosave
+        ├── NoteView.tsx    #   read-only note, built as React elements (no HTML)
+        ├── InstrumentNotes.tsx # notes panel for the selected instrument
+        ├── ShareDialog.tsx #   make and copy a share link
+        ├── SharedView.tsx  #   preview of a list someone shared with you
+        ├── DataControls.tsx#   export / import backup
+        ├── NotificationToggle.tsx # opt in to browser notifications
+        ├── TextPromptDialog.tsx   # small one-field dialog (names, tags)
         ├── ConfirmDialog.tsx   # reusable "are you sure?" dialog
         ├── use-return-focus.ts # puts keyboard focus back after a dialog closes
         └── ResetDataButton.tsx
@@ -590,12 +632,15 @@ Yes. `bun run build` produces a static page, and it can be deployed to any host 
 - Alerts work only while the tab is open and visible.
 - If several tabs are open, each one checks alerts separately, so you may see duplicate popups.
 - After you come back to a hidden tab, an alert may fire on the first fresh price if the price moved past the level while you were away.
+- Importing a backup **replaces** everything; there is no merge yet.
+- Share links hold at most about 8,000 characters. Long notes may not fit: leave notes out, or use Export instead.
+- Browser notifications only appear while the page is open (in another tab or behind another window). They are not push notifications.
 
 ### Planned next
-- 📝 Rich-text notes per instrument (TipTap)
-- 🔗 Sharing a watchlist as a link
-- 💾 Export / import your data as a file
-- 🔔 Browser (system) notifications
+- 📊 Charts, sparklines, market movers, a sector heatmap and a simple screener
+- 🧠 Smarter alerts: % change, day-high/low breaks, moving-average crosses, RSI
+- 💼 A holdings tracker and a demo corporate-actions calendar
+- 📲 Installable app (PWA), command palette, theme toggle
 - 📡 A real data provider behind a server relay
 
 ---
@@ -639,6 +684,7 @@ House rules:
 - Product spec: [`../spec.md`](../spec.md)
 - Design document: [`../docs/superpowers/specs/2026-12-22-market-watch-design.md`](../docs/superpowers/specs/2026-12-22-market-watch-design.md)
 - Build plan (task by task): [`../docs/superpowers/plans/2026-12-22-market-watch.md`](../docs/superpowers/plans/2026-12-22-market-watch.md)
+- Feature roadmap (Phases 0–5): [`../docs/superpowers/plans/2026-12-22-roadmap.md`](../docs/superpowers/plans/2026-12-22-roadmap.md)
 - [Next.js docs](https://nextjs.org/docs) · [React docs](https://react.dev/) · [Tailwind CSS docs](https://tailwindcss.com/docs) · [Bun docs](https://bun.sh/docs) · [IndexedDB on MDN](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API) · [idb library](https://github.com/jakearchibald/idb)
 
 ---

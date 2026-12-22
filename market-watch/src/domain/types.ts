@@ -50,6 +50,16 @@ export type WatchlistItem = {
   pinned: boolean;
   pinnedAt?: string;
   position: number;
+  tags?: string[];
+};
+
+/** A named watchlist (Kite-style tabs). Items keep their own pin/order per list. */
+export type Watchlist = {
+  id: string;
+  name: string;
+  position: number;
+  createdAt: string;
+  items: WatchlistItem[];
 };
 
 export type AlertEvent = {
