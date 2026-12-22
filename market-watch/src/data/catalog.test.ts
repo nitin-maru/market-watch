@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { INSTRUMENTS, DEMO_BASE_PRICES, getInstrument, searchInstruments } from "./catalog";
+import { INSTRUMENTS, DEMO_BASE_PRICES, getInstrument, searchInstruments, sectorOf } from "./catalog";
 
 test("catalog ids are unique and match exchange:symbol", () => {
   const ids = INSTRUMENTS.map((i) => i.id);
@@ -41,4 +41,17 @@ test("empty or whitespace query returns []", () => {
 
 test("limit caps results", () => {
   expect(searchInstruments("a", 5).length).toBeLessThanOrEqual(5);
+});
+
+test("every equity has a sector; indices have none", () => {
+  const missing = INSTRUMENTS.filter((i) => i.instrumentType === "equity" && !sectorOf(i.id)).map((i) => i.id);
+  expect(missing).toEqual([]);
+  expect(sectorOf("NSE:NIFTY50")).toBeUndefined();
+  expect(sectorOf("NSE:UNKNOWN")).toBeUndefined();
+});
+
+test("sectors follow the usual NSE classification", () => {
+  expect(sectorOf("NSE:TCS")).toBe("IT");
+  expect(sectorOf("NSE:HDFCBANK")).toBe("Banking");
+  expect(sectorOf("BSE:RELIANCE")).toBe("Energy");
 });

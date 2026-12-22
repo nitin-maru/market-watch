@@ -68,7 +68,45 @@ export const DEMO_BASE_PRICES: Record<string, number> = Object.fromEntries(
   ROWS.map(([exchange, symbol, , , rupees]) => [`${exchange}:${symbol}`, rupees * 100]),
 );
 
+export type Sector =
+  | "Banking"
+  | "Financial services"
+  | "IT"
+  | "Energy"
+  | "FMCG"
+  | "Automobile"
+  | "Metals & mining"
+  | "Pharma & healthcare"
+  | "Infrastructure"
+  | "Consumer"
+  | "Telecom"
+  | "Cement & materials"
+  | "Power";
+
+// Broad sector per company (by symbol, so NSE and BSE listings agree). Indices have none.
+const SECTOR_BY_SYMBOL: Record<string, Sector> = {
+  RELIANCE: "Energy", ONGC: "Energy", COALINDIA: "Energy",
+  TCS: "IT", INFY: "IT", HCLTECH: "IT", WIPRO: "IT", TECHM: "IT",
+  HDFCBANK: "Banking", ICICIBANK: "Banking", SBIN: "Banking", KOTAKBANK: "Banking", AXISBANK: "Banking", INDUSINDBK: "Banking",
+  BAJFINANCE: "Financial services", BAJAJFINSV: "Financial services", HDFCLIFE: "Financial services", SBILIFE: "Financial services",
+  BHARTIARTL: "Telecom",
+  ITC: "FMCG", HINDUNILVR: "FMCG", NESTLEIND: "FMCG", BRITANNIA: "FMCG",
+  LT: "Infrastructure", ADANIPORTS: "Infrastructure",
+  MARUTI: "Automobile", TATAMOTORS: "Automobile", "M&M": "Automobile", EICHERMOT: "Automobile", HEROMOTOCO: "Automobile",
+  ASIANPAINT: "Consumer", TITAN: "Consumer", TRENT: "Consumer",
+  SUNPHARMA: "Pharma & healthcare", DRREDDY: "Pharma & healthcare", CIPLA: "Pharma & healthcare", APOLLOHOSP: "Pharma & healthcare",
+  ULTRACEMCO: "Cement & materials", GRASIM: "Cement & materials", ADANIENT: "Cement & materials",
+  TATASTEEL: "Metals & mining", JSWSTEEL: "Metals & mining",
+  NTPC: "Power", POWERGRID: "Power",
+};
+
 const BY_ID = new Map(INSTRUMENTS.map((i) => [i.id, i]));
+
+/** The instrument's sector, or undefined for indices and unknown ids. */
+export function sectorOf(id: string): Sector | undefined {
+  const inst = BY_ID.get(id);
+  return inst?.instrumentType === "equity" ? SECTOR_BY_SYMBOL[inst.symbol] : undefined;
+}
 
 export function getInstrument(id: string): Instrument | undefined {
   return BY_ID.get(id);
