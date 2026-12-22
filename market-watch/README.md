@@ -76,6 +76,8 @@ If you read this codebase from top to bottom, you will see real-world examples o
 | Topic | Where to look |
 |---|---|
 | Next.js App Router with client components | `src/app/`, `src/state/app-store.tsx` |
+| Keeping React re-renders small with `useSyncExternalStore` | `src/state/app-store.tsx`, `src/state/quote-store.ts` |
+| Versioned IndexedDB migrations, tested against an old database | `src/storage/idb-repository.ts`, `src/storage/migration.test.ts` |
 | Keeping business logic **free of React**, so it is easy to test | `src/domain`, `src/alerts`, `src/watchlist` |
 | Test-driven development with `bun test` | every `*.test.ts` file |
 | Storing data in the browser with IndexedDB (via the `idb` library) | `src/storage/` |
@@ -99,6 +101,8 @@ If you read this codebase from top to bottom, you will see real-world examples o
 ### Live (simulated) prices
 - Prices update every **1.5 seconds** and move by at most ±0.3% per tick.
 - Each row shows the **price**, the **change since previous close** (▲/▼ and a +/− sign, so it doesn't rely on colour alone) and the **time in IST**.
+- Each row names its **data source** (here, "Simulated demo feed").
+- Behind the scenes each quote also carries the **day's open, high, low and volume** and the **52-week range**, and the demo feed keeps about a year of repeatable **daily price history**. These are ready for the upcoming charts and screener.
 - A **feed badge** shows `Demo`. It turns to `Stale` if a price hasn't updated for **10 seconds**.
 - The feed **pauses when the tab is hidden**, which saves CPU, and resumes when you come back.
 
@@ -108,7 +112,8 @@ If you read this codebase from top to bottom, you will see real-world examples o
 - An alert **fires once**, at the moment the price **crosses** your level, and then stays "Fired" until you **Re-arm** it.
 - Alerts never fire on **stale** data, and never on the **very first** price seen. This prevents false alarms when the page loads.
 - If you set a level the price is already past, the editor warns you that it would not fire until the price comes back and crosses it.
-- **Pause / Resume**, **Edit**, **Bookmark** and **Delete** any alert.
+- **Pause / Resume**, **Edit**, **Bookmark** and **Delete** any alert. Deleting asks for confirmation, and keyboard focus returns to where you were after any dialog closes.
+- Prices can be typed as `1234.5`, `.5`, `1,234.50` or Indian-style `1,23,456`. Typos like `1 2 3` are rejected instead of guessed.
 
 ### Notifications and history
 - An in-app popup appears with the message **"Your target or stop loss hit."** or **"Your price reminder hit."** It is announced to screen readers and closes itself after 8 seconds.
@@ -118,6 +123,7 @@ If you read this codebase from top to bottom, you will see real-world examples o
 - Everything is saved in your browser (IndexedDB). It survives reloads and restarts.
 - If the browser blocks storage (for example some private-browsing modes), the app still works **in memory** and shows a clear "Not saved on this device" warning.
 - **Reset local data** wipes everything after a confirmation.
+- If the app is updated in another tab, this tab shows a **Reload** banner instead of failing silently.
 
 ---
 
@@ -252,7 +258,7 @@ The dev server reloads the page automatically when you change code. Press **Ctrl
 ### Step 6 (optional) — Check everything is healthy
 
 ```sh
-bun test         # runs the unit tests: expect "52 pass, 0 fail"
+bun test         # runs the unit tests: expect "82 pass, 0 fail"
 bun run lint     # checks code style: expect no output
 bun run build    # makes a production build: expect it to finish without errors
 ```
@@ -330,7 +336,8 @@ market-watch/
     │
     ├── feed/               # where prices come from
     │   ├── provider.ts     #   QuoteProvider interface (the "plug")
-    │   ├── demo-provider.ts#   simulated random-walk feed
+    │   ├── demo-provider.ts#   simulated random-walk feed (day range, volume, history)
+    │   ├── demo-history.ts #   seeded, repeatable daily candles for the demo
     │   └── freshness.ts    #   isStale(), feed badge text
     │
     ├── alerts/
@@ -345,8 +352,10 @@ market-watch/
     │   └── load.ts         #   loadUserState(): safe startup loading
     │
     ├── state/
+    │   ├── session.ts      #   the app's core, no React: load, feed, alerts, saving
+    │   ├── quote-store.ts  #   latest price per instrument, with per-instrument listeners
     │   ├── process-tick.ts #   runs every rule against one new quote
-    │   └── app-store.tsx   #   React context: wires feed + rules + storage + UI
+    │   └── app-store.tsx   #   React hooks over the session: useAppStore, useQuote, useNow
     │
     └── components/         # React UI
         ├── Dashboard.tsx   #   overall page layout
@@ -359,10 +368,12 @@ market-watch/
         ├── RuleEditor.tsx  #   add / edit alert dialog
         ├── AlertToaster.tsx#   popups when alerts fire
         ├── AlertHistory.tsx#   list of fired alerts
+        ├── ConfirmDialog.tsx   # reusable "are you sure?" dialog
+        ├── use-return-focus.ts # puts keyboard focus back after a dialog closes
         └── ResetDataButton.tsx
 ```
 
-Every `*.ts` file in the non-UI folders has a matching `*.test.ts` file next to it.
+Every `*.ts` file in the non-UI folders has a matching `*.test.ts` file next to it (`app-store.tsx` and `components/` are checked in the browser).
 
 ---
 
@@ -374,7 +385,9 @@ The app is built in **layers**. The inner layers know nothing about React or the
 flowchart TD
     subgraph Browser["Your browser"]
         UI["components/*<br/>(React UI)"]
-        Store["state/app-store.tsx<br/>(React context)"]
+        Hooks["state/app-store.tsx<br/>(React hooks)"]
+        Store["state/session.ts<br/>(app core, no React)"]
+        Quotes["state/quote-store.ts<br/>(latest prices)"]
         Tick["state/process-tick.ts"]
         Eval["alerts/evaluator.ts"]
         Feed["feed/provider.ts<br/>QuoteProvider interface"]
@@ -390,26 +403,29 @@ flowchart TD
     Eval -- "fired? → AlertEvent" --> Store
     Store -- "save watchlist / rules / history" --> Repo
     Repo --> IDB
-    Store -- "state" --> UI
+    Store -- "every quote" --> Quotes
+    Quotes -- "useQuote(id): only that row re-renders" --> Hooks
+    Store -- "watchlist, alerts, history" --> Hooks
+    Hooks --> UI
     UI -- "user actions (add, pin, save alert…)" --> Store
 ```
 
 ### What happens on every price update
 
 1. The **demo provider** creates a new `Quote` for each instrument in your watchlist.
-2. **`app-store.tsx`** receives it and stores it as the latest price.
-3. It calls **`processTick(rules, quote, now)`**, which runs **`evaluateRule`** for every alert on that instrument.
-4. If an alert's level was **crossed**, the evaluator returns an **`AlertEvent`**. The store then:
+2. The **session** (`state/session.ts`) receives it and puts it in the **quote store**. Only the row showing that instrument re-renders, through `useQuote(id)`.
+3. The session calls **`processTick(rules, quote, now)`**, which runs **`evaluateRule`** for every alert on that instrument.
+4. If an alert's level was **crossed**, the evaluator returns an **`AlertEvent`**. The session then:
    - marks the rule as fired and saves it,
    - adds the event to the alert history and saves it,
    - shows a popup.
-5. React re-renders the rows with the new price.
+5. If nothing fired, the rest of the page does **not** re-render. Only the price row changes.
 
 ### What happens on page load
 
 1. `openRepository()` tries to open IndexedDB. If that fails, it falls back to memory.
 2. `loadUserState()` reads your watchlist, rules, history and last known prices. If anything fails, it starts empty and shows a warning instead of hanging.
-3. Only after loading finishes does the search box enable, so nothing you do can be lost or overwrite saved data.
+3. Only after loading finishes does the search box enable. The session also ignores any action before then, so nothing you do can be lost or overwrite saved data.
 4. The feed subscribes to the instruments in your watchlist.
 
 ---
@@ -464,7 +480,7 @@ The rest of the app only talks to this interface. The demo feed is one implement
 ### 5. Storage behind a `Repository` interface
 
 The app never touches IndexedDB directly. It calls a `Repository` (`src/storage/types.ts`) with methods for the watchlist, rules, history and cached quotes. There are two implementations:
-- **`idb-repository.ts`**: real persistence. Database `market-watch`, version 1, with object stores `watchlist`, `rules`, `history` and `quoteCache`.
+- **`idb-repository.ts`**: real persistence. Database `market-watch`, **version 2**, with object stores `watchlist`, `rules`, `history` and `quoteCache`, plus `lists`, `notes`, `holdings` and `settings`, which are reserved for upcoming features. Upgrades run step by step in `upgrade()` (`case 0`, then `case 1`…), so a browser still on version 1 keeps all its data. If another tab opens a newer version, this tab steps aside and shows a "Reload" banner.
 - **`memory-repository.ts`**: a fallback that forgets everything on reload.
 
 You can inspect the saved data yourself: open **DevTools → Application → IndexedDB → market-watch**.
@@ -484,9 +500,9 @@ bun test
 Expected result:
 
 ```
- 52 pass
+ 82 pass
  0 fail
-Ran 52 tests across 11 files.
+Ran 82 tests across 15 files.
 ```
 
 | Test file | What it checks |
@@ -501,6 +517,10 @@ Ran 52 tests across 11 files.
 | `alerts/evaluator.test.ts` | crossings, baseline, stale data, fire-once |
 | `storage/repository.test.ts` | IndexedDB and memory storage (via `fake-indexeddb`) |
 | `storage/load.test.ts` | startup never hangs when storage fails |
+| `storage/migration.test.ts` | a version-1 database upgrades to version 2 with its data kept; an old tab steps aside for a newer version |
+| `feed/demo-history.test.ts` | seeded daily candles are repeatable, valid OHLCV and on weekdays |
+| `state/quote-store.test.ts` | a price change notifies only that instrument's listeners |
+| `state/session.test.ts` | loading, feed subscription, alerts firing once, saving, the reset race, the "reload needed" signal |
 | `state/process-tick.test.ts` | one quote evaluated against many rules |
 
 The tests were written **before** the code they test (test-driven development). A good way to learn the codebase is to read a test file first, then its implementation.
@@ -570,9 +590,6 @@ Yes. `bun run build` produces a static page, and it can be deployed to any host 
 - Alerts work only while the tab is open and visible.
 - If several tabs are open, each one checks alerts separately, so you may see duplicate popups.
 - After you come back to a hidden tab, an alert may fire on the first fresh price if the price moved past the level while you were away.
-- The price field accepts spaces and commas anywhere (`1 2 3` is read as ₹123), and rejects `.5` (type `0.5`).
-- Deleting an alert has no confirmation or undo.
-- The data source is shown in the header but not on each row.
 
 ### Planned next
 - 📝 Rich-text notes per instrument (TipTap)
@@ -592,8 +609,8 @@ Ready to change some code? These exercises go roughly from easy to hard:
 3. **Change the stale timeout** to 15 seconds. Which test breaks first? Update it.
 4. **Show percentage only.** Add a toggle to show either the absolute change or the percentage change.
 5. **Add a "percent move" alert type**, for example "alert me when TCS moves 2% from today's open". Start with a failing test in `evaluator.test.ts`.
-6. **Confirm before deleting an alert**, reusing the dialog pattern from `ResetDataButton.tsx`.
-7. **Fix a known limitation:** make `parseRupees` reject `1 2 3`. Write the test first!
+6. **Add "Undo" to the alert-deleted flow:** show a toast with an Undo button for 5 seconds instead of (or after) the confirmation in `ConfirmDialog.tsx`.
+7. **Use the new quote fields:** show the day's high and low under each price in `QuoteRow.tsx` (`quote.dayHigh`, `quote.dayLow`).
 8. **Write a new provider** that replays prices from a JSON file, and plug it in via `page.tsx`.
 
 ---
