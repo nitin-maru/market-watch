@@ -14,7 +14,7 @@ export function RangeBar({ label, low, high, value }: { label: string; low?: num
       <span aria-hidden className="relative h-1 min-w-10 flex-1 rounded-full bg-line">
         <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground" style={{ left: `${pct}%` }} />
       </span>
-      <span aria-hidden className="shrink-0 font-mono tabular-nums">{formatINR(low).replace("₹", "")}–{formatINR(high).replace("₹", "")}</span>
+      <span aria-hidden className="hidden shrink-0 font-mono tabular-nums sm:inline">{formatINR(low).replace("₹", "")}–{formatINR(high).replace("₹", "")}</span>
       <span className="sr-only">{label} range {formatINR(low)} to {formatINR(high)}, price at {pct}% of it</span>
     </span>
   );

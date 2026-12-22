@@ -64,3 +64,14 @@ body {
   & pre code { background: none; padding: 0; }
   & hr { border: 0; border-top: 1px solid var(--line); margin: 0.75rem 0; }
 }
+
+/* Heatmap tiles: a scale from down (n3) through neutral (0) to up (p3), mixed into the surface so text stays readable. */
+:root {
+  --heat-n3: color-mix(in oklab, var(--down) 45%, var(--surface));
+  --heat-n2: color-mix(in oklab, var(--down) 30%, var(--surface));
+  --heat-n1: color-mix(in oklab, var(--down) 15%, var(--surface));
+  --heat-0: color-mix(in oklab, var(--line) 60%, var(--surface));
+  --heat-p1: color-mix(in oklab, var(--up) 15%, var(--surface));
+  --heat-p2: color-mix(in oklab, var(--up) 30%, var(--surface));
+  --heat-p3: color-mix(in oklab, var(--up) 45%, var(--surface));
+}

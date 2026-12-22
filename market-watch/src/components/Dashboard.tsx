@@ -10,6 +10,7 @@ import { InstrumentNotes } from "./InstrumentNotes";
 import { ListTabs } from "./ListTabs";
 import { NotificationToggle } from "./NotificationToggle";
 import { PriceChart } from "./PriceChart";
+import { ResearchPanel } from "./ResearchPanel";
 import { ResetDataButton } from "./ResetDataButton";
 import { RuleList } from "./RuleList";
 import { SearchBox } from "./SearchBox";
@@ -39,12 +40,13 @@ export function Dashboard() {
           <Watchlist key={activeListId} selected={selected} onSelect={setPicked} />
         </div>
         <div className="min-w-0 space-y-6">
-          {selected && <PriceChart key={selected} instrumentId={selected} />}
+          {selected && <PriceChart key={`chart:${selected}`} instrumentId={selected} />}
           {selected && <RuleList key={selected} instrumentId={selected} />}
           {selected && <InstrumentNotes instrumentId={selected} />}
           <AlertHistory />
         </div>
       </main>
+      <ResearchPanel onSelect={setPicked} />
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
         <p>Informational only. Alerts use observed demo feed updates, may be delayed or missed, and are not orders.</p>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">

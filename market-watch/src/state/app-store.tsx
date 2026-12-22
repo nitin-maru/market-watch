@@ -106,6 +106,12 @@ export function useDailyHistory(instrumentId: string): Candle[] {
   return useMemo(() => provider.dailyHistory?.(instrumentId) ?? [], [provider, instrumentId]);
 }
 
+/** Daily candles for several instruments at once (pass a stable array). */
+export function useDailyHistories(instrumentIds: readonly string[]): Readonly<Record<string, Candle[]>> {
+  const { provider } = useCtx().session;
+  return useMemo(() => Object.fromEntries(instrumentIds.map((id) => [id, provider.dailyHistory?.(id) ?? []])), [provider, instrumentIds]);
+}
+
 export function useNow(): Date {
   const { clock } = useCtx();
   return useSyncExternalStore(clock.subscribe, clock.get, () => EPOCH);
