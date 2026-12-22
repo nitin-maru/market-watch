@@ -5,14 +5,19 @@ import { useAppStore } from "@/state/app-store";
 import { splitSections } from "@/watchlist/ordering";
 import { AlertHistory } from "./AlertHistory";
 import { AlertToaster } from "./AlertToaster";
+import { DataControls } from "./DataControls";
+import { InstrumentNotes } from "./InstrumentNotes";
+import { ListTabs } from "./ListTabs";
+import { NotificationToggle } from "./NotificationToggle";
 import { ResetDataButton } from "./ResetDataButton";
 import { RuleList } from "./RuleList";
 import { SearchBox } from "./SearchBox";
+import { SharedView } from "./SharedView";
 import { StatusBar } from "./StatusBar";
 import { Watchlist } from "./Watchlist";
 
 export function Dashboard() {
-  const { watchlist } = useAppStore();
+  const { watchlist, activeListId } = useAppStore();
   const [picked, setPicked] = useState<string>();
   // Fall back to the first watched instrument if the pick was removed.
   const { pinned, others } = splitSections(watchlist);
@@ -24,18 +29,27 @@ export function Dashboard() {
       <header className="space-y-3">
         <h1 className="text-2xl font-bold tracking-tight">Market Watch</h1>
         <StatusBar />
+        <SharedView />
         <SearchBox onAdded={setPicked} />
       </header>
       <main className="grid flex-1 content-start items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Watchlist selected={selected} onSelect={setPicked} />
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-3">
+          <ListTabs />
+          <Watchlist key={activeListId} selected={selected} onSelect={setPicked} />
+        </div>
+        <div className="min-w-0 space-y-6">
           {selected && <RuleList key={selected} instrumentId={selected} />}
+          {selected && <InstrumentNotes instrumentId={selected} />}
           <AlertHistory />
         </div>
       </main>
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
         <p>Informational only. Alerts use observed demo feed updates, may be delayed or missed, and are not orders.</p>
-        <ResetDataButton />
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <NotificationToggle />
+          <DataControls />
+          <ResetDataButton />
+        </span>
       </footer>
       <AlertToaster />
     </div>
