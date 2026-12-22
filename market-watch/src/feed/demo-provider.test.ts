@@ -77,3 +77,60 @@ test("pause stops ticks and resume restarts them", () => {
 test("market status is labelled as demo", () => {
   expect(make(fakeTimers()).marketStatus(NOW)).toEqual({ state: "open", label: "Demo market (always open)" });
 });
+
+test("quotes carry open, day range, volume and 52-week range", () => {
+  const t = fakeTimers();
+  const got: Quote[] = [];
+  const p = make(t);
+  p.subscribe(["NSE:TCS"], (q) => got.push(q));
+  for (let i = 0; i < 40; i++) t.tick();
+  const base = DEMO_BASE_PRICES["NSE:TCS"];
+  const candles = p.dailyHistory!("NSE:TCS");
+  let prevVol = 0;
+  for (const q of got) {
+    expect(q.open).toBe(base);
+    expect(q.dayHigh!).toBeGreaterThanOrEqual(Math.max(q.price, q.open!));
+    expect(q.dayLow!).toBeLessThanOrEqual(Math.min(q.price, q.open!));
+    expect(Number.isInteger(q.volume)).toBe(true);
+    expect(q.volume!).toBeGreaterThanOrEqual(prevVol);
+    prevVol = q.volume!;
+    expect(q.high52w!).toBe(Math.max(q.dayHigh!, ...candles.map((c) => c.high)));
+    expect(q.low52w!).toBe(Math.min(q.dayLow!, ...candles.map((c) => c.low)));
+  }
+  const last = got.at(-1)!;
+  expect(last.dayHigh).toBe(Math.max(base, ...got.map((q) => q.price)));
+  expect(last.dayLow).toBe(Math.min(base, ...got.map((q) => q.price)));
+  expect(last.volume!).toBeGreaterThan(0);
+});
+
+test("dailyHistory gives a stable year of candles ending at the previous close", () => {
+  const a = make(fakeTimers()).dailyHistory!("NSE:TCS");
+  const b = make(fakeTimers()).dailyHistory!("NSE:TCS");
+  expect(a.length).toBe(250);
+  expect(a.at(-1)!.close).toBe(DEMO_BASE_PRICES["NSE:TCS"]);
+  expect(b).toEqual(a);
+  expect(make(fakeTimers()).dailyHistory!("NSE:NOPE")).toEqual([]);
+});
+
+test("intraday records every emitted price in order, capped at 400 points", () => {
+  const t = fakeTimers();
+  const p = make(t);
+  const prices: number[] = [];
+  p.subscribe(["NSE:TCS"], (q) => prices.push(q.price));
+  for (let i = 0; i < 5; i++) t.tick();
+  expect(p.intraday!("NSE:TCS").map((x) => x.price)).toEqual(prices);
+  for (let i = 0; i < 500; i++) t.tick();
+  const pts = p.intraday!("NSE:TCS");
+  expect(pts.length).toBe(400);
+  expect(pts.at(-1)!.price).toBe(prices.at(-1)!);
+  expect(p.intraday!("NSE:INFY")).toEqual([]);
+});
+
+test("a second subscriber to the same id does not add a duplicate point", () => {
+  const t = fakeTimers();
+  const p = make(t);
+  p.subscribe(["NSE:TCS"], () => {});
+  p.subscribe(["NSE:TCS"], () => {});
+  t.tick();
+  expect(p.intraday!("NSE:TCS").length).toBe(2);
+});
