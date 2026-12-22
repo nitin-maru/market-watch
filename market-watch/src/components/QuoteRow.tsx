@@ -5,15 +5,16 @@ import { change, formatINR } from "@/domain/money";
 import { formatTimeIST } from "@/domain/time";
 import type { WatchlistItem } from "@/domain/types";
 import { feedBadge } from "@/feed/freshness";
-import { useAppStore } from "@/state/app-store";
+import { useAppStore, useNow, useQuote } from "@/state/app-store";
 import { FeedBadge } from "./FeedBadge";
 
 const btn = "rounded p-1.5 text-sm hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-30";
 
 export function QuoteRow({ item, isFirst, isLast, selected, onSelect }: { item: WatchlistItem; isFirst: boolean; isLast: boolean; selected: boolean; onSelect: () => void }) {
-  const { quotes, now, pin, move, remove, rules } = useAppStore();
+  const { pin, move, remove, rules } = useAppStore();
+  const q = useQuote(item.instrumentId);
+  const now = useNow();
   const inst = getInstrument(item.instrumentId);
-  const q = quotes[item.instrumentId];
   const badge = feedBadge(q, now);
   const stale = badge === "Stale" || badge === "Unavailable";
   const ch = q ? change(q.price, q.prevClose) : undefined;
@@ -42,9 +43,10 @@ export function QuoteRow({ item, isFirst, isLast, selected, onSelect }: { item: 
         </div>
       </div>
       <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
-        <span className="flex items-center gap-2 text-xs text-muted">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
           <FeedBadge badge={badge} />
           {q && <time dateTime={q.exchangeTimestamp}>{formatTimeIST(q.exchangeTimestamp)} IST</time>}
+          {q && <span className="truncate">· {q.source}</span>}
         </span>
         <span className="flex items-center">
           <button className={btn} aria-pressed={item.pinned} aria-label={`${item.pinned ? "Unpin" : "Pin"} ${label}`} onClick={() => pin(item.instrumentId, !item.pinned)}>
