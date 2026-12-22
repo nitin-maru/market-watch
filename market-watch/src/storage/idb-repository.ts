@@ -1,27 +1,33 @@
 import { wrap, type DBSchema, type IDBPDatabase } from "idb";
-import type { AlertEvent, AlertRule, Quote, WatchlistItem } from "@/domain/types";
-import { HISTORY_LIMIT, type Repository } from "./types";
+import type { AlertEvent, AlertRule, Quote, Watchlist, WatchlistItem } from "@/domain/types";
+import type { Note } from "@/notes/note";
+import { DEFAULT_LIST_ID, DEFAULT_LIST_NAME } from "@/watchlist/lists";
+import { HISTORY_LIMIT, type Repository, type Settings } from "./types";
 
 export const DB_NAME = "market-watch";
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+
+const SETTINGS_KEY = "app";
+type SettingsRecord = Settings & { key: string };
 
 interface Schema extends DBSchema {
-  watchlist: { key: string; value: WatchlistItem };
+  lists: { key: string; value: Watchlist };
   rules: { key: string; value: AlertRule };
   history: { key: string; value: AlertEvent; indexes: { at: string } };
+  notes: { key: string; value: Note };
+  settings: { key: string; value: SettingsRecord };
   quoteCache: { key: string; value: Quote };
-  // Added in v2; their record shapes are defined by the features that use them.
-  lists: { key: string; value: { id: string } };
-  notes: { key: string; value: { id: string } };
-  holdings: { key: string; value: { instrumentId: string } };
-  settings: { key: string; value: { key: string } };
+  holdings: { key: string; value: { instrumentId: string } }; // reserved for Phase 4
 }
 
 /** Stores holding the user's own data (everything "Reset local data" clears). */
-const USER_STORES = ["watchlist", "rules", "history", "quoteCache", "lists", "notes", "holdings", "settings"] as const;
+const USER_STORES = ["lists", "rules", "history", "notes", "settings", "quoteCache", "holdings"] as const;
 
-function upgrade(db: IDBDatabase, oldVersion: number) {
-  // Add `case N:` blocks for future migrations; fall-through is intentional.
+/**
+ * Step-by-step migrations. Each `case N` upgrades from version N to N+1 and
+ * falls through, so a database at any older version reaches the latest.
+ */
+function upgrade(db: IDBDatabase, oldVersion: number, tx: IDBTransaction) {
   switch (oldVersion) {
     case 0: {
       db.createObjectStore("watchlist", { keyPath: "instrumentId" });
@@ -36,12 +42,25 @@ function upgrade(db: IDBDatabase, oldVersion: number) {
       db.createObjectStore("holdings", { keyPath: "instrumentId" });
       db.createObjectStore("settings", { keyPath: "key" });
     }
+    // falls through
+    case 2: {
+      // v3: one flat watchlist becomes the first of several named lists.
+      const read = tx.objectStore("watchlist").getAll();
+      read.onsuccess = () => {
+        const items = read.result as WatchlistItem[];
+        if (items.length) {
+          const list: Watchlist = { id: DEFAULT_LIST_ID, name: DEFAULT_LIST_NAME, position: 0, createdAt: new Date().toISOString(), items };
+          tx.objectStore("lists").put(list);
+        }
+        db.deleteObjectStore("watchlist");
+      };
+    }
   }
 }
 
 function open(factory: IDBFactory): Promise<IDBPDatabase<Schema>> {
   const req = factory.open(DB_NAME, SCHEMA_VERSION);
-  req.onupgradeneeded = (ev) => upgrade(req.result, ev.oldVersion);
+  req.onupgradeneeded = (ev) => upgrade(req.result, ev.oldVersion, req.transaction!);
   return new Promise((resolve, reject) => {
     req.onblocked = () => reject(new Error("IndexedDB open blocked"));
     wrap(req).then((db) => resolve(db as unknown as IDBPDatabase<Schema>), reject);
@@ -56,6 +75,13 @@ export async function openIdbRepository(factory: IDBFactory): Promise<Repository
     db.close();
     closeListeners.forEach((l) => l());
   });
+
+  const clearStores = async () => {
+    const tx = db.transaction([...USER_STORES], "readwrite");
+    await Promise.all(USER_STORES.map((name) => tx.objectStore(name).clear()));
+    await tx.done;
+  };
+
   return {
     persistent: true,
     onClose(listener) {
@@ -63,18 +89,22 @@ export async function openIdbRepository(factory: IDBFactory): Promise<Repository
       return () => void closeListeners.delete(listener);
     },
     async loadAll() {
-      const [watchlist, rules, history] = await Promise.all([
-        db.getAll("watchlist"),
+      const [lists, rules, history, notes, settings] = await Promise.all([
+        db.getAll("lists"),
         db.getAll("rules"),
         db.getAllFromIndex("history", "at"),
+        db.getAll("notes"),
+        db.get("settings", SETTINGS_KEY),
       ]);
-      return { watchlist, rules, history: history.reverse() };
+      const s: Partial<SettingsRecord> = { ...settings };
+      delete s.key;
+      return { lists, rules, history: history.reverse(), notes, settings: s };
     },
-    async saveWatchlist(items) {
-      const tx = db.transaction("watchlist", "readwrite");
-      await tx.store.clear();
-      await Promise.all(items.map((i) => tx.store.put(i)));
-      await tx.done;
+    async saveList(list) {
+      await db.put("lists", list);
+    },
+    async deleteList(id) {
+      await db.delete("lists", id);
     },
     async putRule(rule) {
       await db.put("rules", rule);
@@ -94,14 +124,33 @@ export async function openIdbRepository(factory: IDBFactory): Promise<Repository
       }
       await tx.done;
     },
+    async putNote(note) {
+      await db.put("notes", note);
+    },
+    async deleteNote(id) {
+      await db.delete("notes", id);
+    },
+    async putSettings(settings) {
+      await db.put("settings", { ...settings, key: SETTINGS_KEY });
+    },
     async cacheQuote(q) {
       await db.put("quoteCache", q);
     },
     loadQuoteCache: () => db.getAll("quoteCache"),
-    async clearUserData() {
+    async replaceAll(data) {
+      // One transaction: a failed import leaves the old data untouched.
       const tx = db.transaction([...USER_STORES], "readwrite");
       await Promise.all(USER_STORES.map((name) => tx.objectStore(name).clear()));
+      const newest = [...data.history].sort((a, b) => b.at.localeCompare(a.at)).slice(0, HISTORY_LIMIT);
+      await Promise.all([
+        ...data.lists.map((l) => tx.objectStore("lists").put(l)),
+        ...data.rules.map((r) => tx.objectStore("rules").put(r)),
+        ...newest.map((e) => tx.objectStore("history").put(e)),
+        ...data.notes.map((n) => tx.objectStore("notes").put(n)),
+        tx.objectStore("settings").put({ ...data.settings, key: SETTINGS_KEY }),
+      ]);
       await tx.done;
     },
+    clearUserData: clearStores,
   };
 }

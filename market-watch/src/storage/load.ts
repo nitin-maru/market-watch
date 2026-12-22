@@ -10,6 +10,6 @@ export async function loadUserState(open: () => Promise<Repository>): Promise<{ 
     return { repo, data, cached };
   } catch {
     const repo = createMemoryRepository();
-    return { repo, data: { watchlist: [], rules: [], history: [] }, cached: [] };
+    return { repo, data: { lists: [], rules: [], history: [], notes: [], settings: {} }, cached: [] };
   }
 }
