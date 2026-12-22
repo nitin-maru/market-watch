@@ -7,9 +7,11 @@ import type { WatchlistItem } from "@/domain/types";
 import { feedBadge } from "@/feed/freshness";
 import { useRef, useState } from "react";
 import { noteId } from "@/notes/note";
-import { useAppStore, useNow, useQuote } from "@/state/app-store";
+import { useAppStore, useIntraday, useNow, useQuote } from "@/state/app-store";
 import { parseTags } from "@/watchlist/tags";
 import { FeedBadge } from "./FeedBadge";
+import { RangeBar } from "./RangeBar";
+import { Sparkline } from "./Sparkline";
 import { TextPromptDialog } from "./TextPromptDialog";
 
 const btn = "rounded p-1.5 text-sm hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-30";
@@ -28,6 +30,7 @@ export function QuoteRow({ item, canMove, isFirst, isLast, selected, onSelect }:
   const up = (ch?.abs ?? 0) >= 0;
   const ruleCount = rules.filter((r) => r.instrumentId === item.instrumentId).length;
   const label = inst?.symbol ?? item.instrumentId;
+  const intraday = useIntraday(item.instrumentId);
 
   return (
     <li className={`rounded-lg border px-3 py-2 ${selected ? "border-accent bg-accent/5" : "border-line bg-surface"}`}>
@@ -44,6 +47,9 @@ export function QuoteRow({ item, canMove, isFirst, isLast, selected, onSelect }:
             </span>
           )}
         </button>
+        {ch && intraday.length > 1 && (
+          <Sparkline prices={intraday.map((p) => p.price)} up={up} label={`${label} today: ${up ? "up" : "down"} ${Math.abs(ch.pct).toFixed(2)}%`} />
+        )}
         <div className={`shrink-0 text-right ${stale ? "opacity-60" : ""}`}>
           <div className="font-mono text-base font-semibold tabular-nums">{q ? formatINR(q.price) : "—"}</div>
           {ch && (
@@ -55,6 +61,12 @@ export function QuoteRow({ item, canMove, isFirst, isLast, selected, onSelect }:
           )}
         </div>
       </div>
+      {q && (
+        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          <RangeBar label="Day" low={q.dayLow} high={q.dayHigh} value={q.price} />
+          <RangeBar label="52 wk" low={q.low52w} high={q.high52w} value={q.price} />
+        </div>
+      )}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
           <FeedBadge badge={badge} />

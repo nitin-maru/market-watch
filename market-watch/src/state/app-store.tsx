@@ -1,8 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { notificationFor, shouldNotify } from "@/alerts/notify";
-import type { AlertEvent, Quote } from "@/domain/types";
+import type { AlertEvent, Candle, IntradayPoint, Quote } from "@/domain/types";
 import { createDemoProvider } from "@/feed/demo-provider";
 import type { MarketStatus, QuoteProvider } from "@/feed/provider";
 import { openRepository, type Repository } from "@/storage/repository";
@@ -82,6 +82,28 @@ export function useQuote(instrumentId: string): Quote | undefined {
     () => quotes.get(instrumentId),
     () => undefined,
   );
+}
+
+const NO_QUOTES: Readonly<Record<string, Quote>> = {};
+
+/** Every latest quote (re-renders on any tick: use only in views that show many instruments). */
+export function useAllQuotes(): Readonly<Record<string, Quote>> {
+  const { quotes } = useCtx().session;
+  return useSyncExternalStore(quotes.subscribeAll, quotes.getAll, () => NO_QUOTES);
+}
+
+/** This session's prices for one instrument, refreshed with each of its quotes. */
+export function useIntraday(instrumentId: string): IntradayPoint[] {
+  const { provider } = useCtx().session;
+  const q = useQuote(instrumentId);
+  // The provider returns a new array on every call, so it is read once per quote rather than as a store snapshot.
+  return useMemo(() => (q ? (provider.intraday?.(instrumentId) ?? []) : []), [provider, instrumentId, q]);
+}
+
+/** Completed daily candles for one instrument ([] when the source has none). */
+export function useDailyHistory(instrumentId: string): Candle[] {
+  const { provider } = useCtx().session;
+  return useMemo(() => provider.dailyHistory?.(instrumentId) ?? [], [provider, instrumentId]);
 }
 
 export function useNow(): Date {
