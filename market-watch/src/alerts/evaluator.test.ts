@@ -46,7 +46,7 @@ test("ignores quotes for other instruments", () => {
 });
 
 test("stale quote neither fires nor updates lastObserved", () => {
-  let r = evaluateRule(rule("above"), quote(9900), nowAt()).rule;
+  const r = evaluateRule(rule("above"), quote(9900), nowAt()).rule;
   const out = evaluateRule(r, quote(10100, 0), nowAt(20_000));
   expect(out.event).toBeUndefined();
   expect(out.rule.lastObserved?.price).toBe(9900);
