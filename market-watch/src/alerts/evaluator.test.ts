@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { evaluateRule } from "./evaluator";
 import { createRule, setRuleEnabled, rearmRule } from "./rules";
-import type { AlertRule, Quote } from "@/domain/types";
+import type { AlertEvent, AlertRule, Quote } from "@/domain/types";
 
 const T0 = Date.parse("2026-12-22T05:00:00.000Z");
 const quote = (price: number, ms = 0): Quote => {
@@ -13,7 +13,7 @@ const rule = (direction: "above" | "below", threshold = 10000, kind: AlertRule["
   createRule({ instrumentId: "NSE:TCS", kind, direction, threshold }, new Date(T0).toISOString(), "r1");
 
 function feed(r: AlertRule, prices: number[]) {
-  const events = [];
+  const events: AlertEvent[] = [];
   prices.forEach((p, i) => {
     const out = evaluateRule(r, quote(p, i * 1000), nowAt(i * 1000));
     r = out.rule;
