@@ -392,6 +392,7 @@ market-watch/
     │   ├── movers.ts       #   % change, gainers / losers / most active
     │   ├── heatmap.ts      #   group by sector, tile weights, colour levels
     │   ├── screener.ts     #   screen filters and saved screens
+    │   ├── screen-form.ts  #   screener form text → filters (with field errors)
     │   ├── sparkline.ts    #   sparkline path and range-bar position
     │   ├── chart-data.ts   #   candles, averages and intraday points for the chart
     │   └── fixtures.test-util.ts # shared test data (not a test itself)
@@ -584,9 +585,9 @@ bun test
 Expected result:
 
 ```
- 185 pass
+ 189 pass
  0 fail
-Ran 185 tests across 28 files.
+Ran 189 tests across 29 files.
 ```
 
 | Test file | What it checks |
@@ -613,7 +614,7 @@ Ran 185 tests across 28 files.
 | `research/indicators.test.ts` | sma, ema, rsi and vwap against known values |
 | `research/universe.test.ts` | each company once (NSE preferred), no indices |
 | `research/movers.test.ts`, `research/heatmap.test.ts` | ranking, ties, missing volume; sector averages and colour levels |
-| `research/screener.test.ts` | every filter, AND logic, missing data excluded; saved-screen rules |
+| `research/screener.test.ts`, `research/screen-form.test.ts` | every filter, AND logic, missing data excluded; saved-screen rules; bad form input blocks saving |
 | `research/sparkline.test.ts`, `research/chart-data.test.ts` | no NaN on flat or short data; chart ranges, today's candle, averages |
 | `state/process-tick.test.ts` | one quote evaluated against many rules |
 
