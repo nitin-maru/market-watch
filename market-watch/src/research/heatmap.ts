@@ -41,5 +41,5 @@ export function heatmap(
 export function heatLevel(changePct: number): -3 | -2 | -1 | 0 | 1 | 2 | 3 {
   const a = Math.abs(changePct);
   const level = a <= 0.25 ? 0 : a <= 1 ? 1 : a <= 2 ? 2 : 3;
-  return (changePct < 0 ? -level : level) as -3 | -2 | -1 | 0 | 1 | 2 | 3;
+  return (changePct < 0 && level ? -level : level) as -3 | -2 | -1 | 0 | 1 | 2 | 3;
 }
