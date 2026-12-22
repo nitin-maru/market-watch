@@ -39,6 +39,7 @@ Market Watch lets you:
 - **Build a watchlist** and organise it: pin favourites to the top and reorder items.
 - **Watch prices move** on a live-updating (simulated) feed.
 - **Set price alerts**, for example "tell me when TCS goes above ₹4,200", and get a popup when the price crosses that level.
+- **Research**: candlestick charts, top gainers and losers, a sector heatmap and a simple stock screener, all on demo data.
 
 It is **local-first**: there is **no server, no database and no login**. Everything you create is stored **inside your own browser** using [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API). Close the tab, come back later, and your watchlist and alerts are still there.
 
@@ -86,6 +87,9 @@ If you read this codebase from top to bottom, you will see real-world examples o
 | Time zones (always showing IST) | `src/domain/time.ts` |
 | Accessible UI: ARIA combobox, live regions, native `<dialog>` | `src/components/` |
 | Tailwind CSS v4 with design tokens and dark mode | `src/app/globals.css` |
+| Technical indicators (moving averages, RSI, VWAP) as small tested functions | `src/research/indicators.ts` |
+| Drawing an SVG sparkline with no chart library | `src/research/sparkline.ts`, `src/components/Sparkline.tsx` |
+| Wrapping a browser-only chart library in a client component | `src/components/PriceChart.tsx` |
 
 ---
 
@@ -106,7 +110,7 @@ If you read this codebase from top to bottom, you will see real-world examples o
 - Notes are stored as validated JSON, never as HTML, so a note can't inject code into the page.
 
 ### Backup and sharing
-- 💾 **Export backup** downloads everything (lists, alerts, notes, history) as a `.json` file. **Import backup** checks the file carefully, shows you what it contains, and asks before it **replaces** your current data.
+- 💾 **Export backup** downloads everything (lists, alerts, notes, history and settings such as saved screens) as a `.json` file. **Import backup** checks the file carefully, shows you what it contains, and asks before it **replaces** your current data.
 - 🔗 **Share** a list as a link. You choose whether to include your alert levels and your notes. The whole list lives inside the link (after `#s=`), so nothing is uploaded anywhere. Whoever opens the link sees a read-only copy and can click **Add to my lists**.
 - ⚠️ Anyone with a share link can see what you put in it, and a link can't be withdrawn once sent. Alert notes are never included.
 
@@ -114,9 +118,20 @@ If you read this codebase from top to bottom, you will see real-world examples o
 - Prices update every **1.5 seconds** and move by at most ±0.3% per tick.
 - Each row shows the **price**, the **change since previous close** (▲/▼ and a +/− sign, so it doesn't rely on colour alone) and the **time in IST**.
 - Each row names its **data source** (here, "Simulated demo feed").
-- Behind the scenes each quote also carries the **day's open, high, low and volume** and the **52-week range**, and the demo feed keeps about a year of repeatable **daily price history**. These are ready for the upcoming charts and screener.
+- Behind the scenes each quote also carries the **day's open, high, low and volume** and the **52-week range**, and the demo feed keeps about a year of repeatable **daily price history**. They power the range bars, the chart and the screener (see **Research**).
 - A **feed badge** shows `Demo`. It turns to `Stale` if a price hasn't updated for **10 seconds**.
 - The feed **pauses when the tab is hidden**, which saves CPU, and resumes when you come back.
+- Normally the feed follows only the instruments in your lists. While the **Research** panel is open it follows every instrument in the app, so movers, heatmap and screener have prices.
+
+### Research
+- 〰️ **Sparkline** on every row: a small line of today's prices (from this visit; it isn't saved), coloured and labelled up or down.
+- 📏 **Range bars** under each row: where the price sits in **today's range** and its **52-week range**.
+- 📈 **Chart** for the selected instrument, drawn with TradingView's free Lightweight Charts library: **1D** (today's price line) and **1W / 1M / 1Y** candlesticks, with today's candle updating live. Tick **20-day average** (50-day on 1Y) to add a moving-average line.
+- 🔬 **Research (demo data)** panel at the bottom of the page, closed until you open it:
+  - **Movers:** top 5 gainers, top 5 losers and the 5 most traded stocks.
+  - **Heatmap:** every stock as a tile grouped by sector, coloured and signed (▲/▼) by today's change. Tile size is average daily traded value from the demo history (a stand-in for company size, not market capitalisation).
+  - **Screener:** filter by sector, price range, % change, being within 5% of the 52-week high or low, and being above or below the 50-day average. **Save screen** keeps up to 10 named screens (saving under an existing name updates it).
+- Stocks listed on both NSE and BSE are counted once (the NSE listing). Indices are left out of research views.
 
 ### Price alerts
 - Three alert types: **Reminder**, **Target** and **Stop loss**.
@@ -151,6 +166,7 @@ If you read this codebase from top to bottom, you will see real-world examples o
 | [Bun](https://bun.sh/) | 1.5 | A fast package manager **and** the test runner (`bun test`). |
 | [idb](https://github.com/jakearchibald/idb) | 8.x | A tiny promise-based wrapper that makes IndexedDB pleasant to use. |
 | [TipTap](https://tiptap.dev/) | 3.x | Rich-text editor for notes. Notes are saved as JSON, not HTML. |
+| [Lightweight Charts](https://tradingview.github.io/lightweight-charts/) | 5.4 | Candlestick and line charts. Free and open source (Apache-2.0) from TradingView; its logo on the chart is the attribution it asks for. |
 | [zod](https://zod.dev/) | 4.x | Checks backup files and share links field by field before the app trusts them. |
 | [fake-indexeddb](https://github.com/dumbmatter/fakeIndexedDB) | 6.x | An in-memory IndexedDB, so storage can be tested without a browser. |
 | ESLint | 10 | Code-quality checks. |
@@ -321,8 +337,12 @@ Try this five-minute walkthrough to see every feature.
 11. **Tag and filter.** Back in your first list, click **Tags** on TCS and type `IT, long term`. Click the **#IT** chip to show only tagged rows, then **All**.
 12. **Write a note.** With TCS selected, type in **Notes on TCS**. Try **B**, **H2** and the bullet list. Notes save by themselves ("Saved").
 13. **Share.** Click **Share** under the list tabs, tick **My alert levels**, then **Copy link**. Open the link in a new tab: you'll see a read-only preview with **Add to my lists**.
-14. **Back up.** Click **Export backup** to download a `.json` file. **Import backup** puts it back (after a confirmation).
-15. **Clean up.** Click **Reset local data** → **Delete** to remove everything.
+14. **Read a row.** Each row now has a small price line (sparkline) and two range bars: **Day** and **52 wk**.
+15. **Use the chart.** Select TCS. Under **Chart: TCS** switch between **1D**, **1W**, **1M** and **1Y**, and tick **20-day average**.
+16. **Open Research.** Click **Research (demo data)** near the bottom. **Movers** shows today's top gainers, losers and most traded; **Heatmap** shows every sector. Click **+ Add** next to a stock to add it to your list.
+17. **Screen and save.** In **Screener**, click **IT** and type `1,500` in **Min price**. Click **Save screen**, name it `IT over 1500`, then reload the page: the saved chip is still there.
+18. **Back up.** Click **Export backup** to download a `.json` file. **Import backup** puts it back (after a confirmation).
+19. **Clean up.** Click **Reset local data** → **Delete** to remove everything.
 
 ---
 
@@ -349,7 +369,7 @@ market-watch/
     │   └── time.ts         #   formatTimeIST
     │
     ├── data/
-    │   └── catalog.ts      # the ~50 instruments, demo base prices, search ranking
+    │   └── catalog.ts      # the ~50 instruments, demo base prices, sectors, search ranking
     │
     ├── watchlist/
     │   ├── ordering.ts     # add / remove / pin / move logic
@@ -365,6 +385,16 @@ market-watch/
     │
     ├── share/
     │   └── snapshot.ts     # encode / decode the #s= share link
+    │
+    ├── research/           # market-wide views (no React)
+    │   ├── indicators.ts   #   sma, ema, rsi, vwap
+    │   ├── universe.ts     #   which stocks research covers; sector order
+    │   ├── movers.ts       #   % change, gainers / losers / most active
+    │   ├── heatmap.ts      #   group by sector, tile weights, colour levels
+    │   ├── screener.ts     #   screen filters and saved screens
+    │   ├── sparkline.ts    #   sparkline path and range-bar position
+    │   ├── chart-data.ts   #   candles, averages and intraday points for the chart
+    │   └── fixtures.test-util.ts # shared test data (not a test itself)
     │
     ├── feed/               # where prices come from
     │   ├── provider.ts     #   QuoteProvider interface (the "plug")
@@ -388,7 +418,7 @@ market-watch/
     │   ├── session.ts      #   the app's core, no React: load, feed, alerts, saving
     │   ├── quote-store.ts  #   latest price per instrument, with per-instrument listeners
     │   ├── process-tick.ts #   runs every rule against one new quote
-    │   └── app-store.tsx   #   React hooks over the session: useAppStore, useQuote, useNow
+    │   └── app-store.tsx   #   React hooks: useAppStore, useQuote, useNow, useAllQuotes, useIntraday, useDailyHistory(ies)
     │
     └── components/         # React UI
         ├── Dashboard.tsx   #   overall page layout
@@ -396,6 +426,14 @@ market-watch/
         ├── ListTabs.tsx    #   watchlist tabs + rename / share / delete
         ├── Watchlist.tsx   #   tag filter, Pinned / divider / Watchlist sections
         ├── QuoteRow.tsx    #   one instrument row
+        ├── Sparkline.tsx   #   today's price line in a row
+        ├── RangeBar.tsx    #   day / 52-week range bar
+        ├── PriceChart.tsx  #   chart for the selected instrument (Lightweight Charts)
+        ├── ResearchPanel.tsx # collapsible Research panel with tabs
+        ├── Movers.tsx      #   gainers / losers / most active
+        ├── Heatmap.tsx     #   sector heatmap
+        ├── Screener.tsx    #   screener form, results and saved screens
+        ├── Change.tsx      #   signed % with ▲/▼
         ├── FeedBadge.tsx   #   Demo / Stale badge
         ├── StatusBar.tsx   #   market status, data source, storage warning
         ├── RuleList.tsx    #   alerts for the selected instrument
@@ -415,7 +453,7 @@ market-watch/
         └── ResetDataButton.tsx
 ```
 
-Every `*.ts` file in the non-UI folders has a matching `*.test.ts` file next to it (`app-store.tsx` and `components/` are checked in the browser).
+Every `*.ts` file in the non-UI folders has a matching `*.test.ts` file next to it, except the test helper `fixtures.test-util.ts` (`app-store.tsx` and `components/` are checked in the browser).
 
 ---
 
@@ -435,6 +473,7 @@ flowchart TD
         Feed["feed/provider.ts<br/>QuoteProvider interface"]
         Demo["feed/demo-provider.ts<br/>simulated prices"]
         Repo["storage/*<br/>Repository"]
+        Research["research/*<br/>(movers, heatmap, screener, chart data)"]
         IDB[("IndexedDB")]
     end
 
@@ -449,12 +488,15 @@ flowchart TD
     Quotes -- "useQuote(id): only that row re-renders" --> Hooks
     Store -- "watchlist, alerts, history" --> Hooks
     Hooks --> UI
+    Quotes -- "all quotes" --> Research
+    Feed -- "daily history" --> Research
+    Research --> UI
     UI -- "user actions (add, pin, save alert…)" --> Store
 ```
 
 ### What happens on every price update
 
-1. The **demo provider** creates a new `Quote` for each instrument in your watchlist.
+1. The **demo provider** creates a new `Quote` for each instrument in your lists (or for every instrument while the Research panel is open).
 2. The **session** (`state/session.ts`) receives it and puts it in the **quote store**. Only the row showing that instrument re-renders, through `useQuote(id)`.
 3. The session calls **`processTick(rules, quote, now)`**, which runs **`evaluateRule`** for every alert on that instrument.
 4. If an alert's level was **crossed**, the evaluator returns an **`AlertEvent`**. The session then:
@@ -468,7 +510,7 @@ flowchart TD
 1. `openRepository()` tries to open IndexedDB. If that fails, it falls back to memory.
 2. `loadUserState()` reads your watchlist, rules, history and last known prices. If anything fails, it starts empty and shows a warning instead of hanging.
 3. Only after loading finishes does the search box enable. The session also ignores any action before then, so nothing you do can be lost or overwrite saved data.
-4. The feed subscribes to the instruments in your watchlist.
+4. The feed subscribes to the instruments in all your lists. Opening the Research panel widens this to every instrument (`session.setMarketWatch(true)`); closing it narrows it again.
 
 ---
 
@@ -522,14 +564,14 @@ The rest of the app only talks to this interface. The demo feed is one implement
 ### 5. Storage behind a `Repository` interface
 
 The app never touches IndexedDB directly. It calls a `Repository` (`src/storage/types.ts`) with methods for the watchlist, rules, history and cached quotes. There are two implementations:
-- **`idb-repository.ts`**: real persistence. Database `market-watch`, **version 2**, with object stores `watchlist`, `rules`, `history` and `quoteCache`, plus `lists`, `notes`, `holdings` and `settings`, which are reserved for upcoming features. Upgrades run step by step in `upgrade()` (`case 0`, then `case 1`…), so a browser still on version 1 keeps all its data. If another tab opens a newer version, this tab steps aside and shows a "Reload" banner.
+- **`idb-repository.ts`**: real persistence. Database `market-watch`, **version 3**, with object stores `lists`, `rules`, `history`, `notes`, `settings` (active list, notifications, saved screens) and `quoteCache`, plus `holdings`, which is reserved for an upcoming feature. Upgrades run step by step in `upgrade()` (`case 0`, then `case 1`…), so a browser on an older version keeps all its data (version 3 moved the old single `watchlist` store into the first list). If another tab opens a newer version, this tab steps aside and shows a "Reload" banner.
 - **`memory-repository.ts`**: a fallback that forgets everything on reload.
 
 You can inspect the saved data yourself: open **DevTools → Application → IndexedDB → market-watch**.
 
 ### 6. Business logic lives outside React
 
-Files in `domain`, `data`, `watchlist`, `feed`, `alerts`, `storage` and `state/process-tick.ts` are **plain TypeScript functions**. They take inputs and return outputs. That is why they can be tested quickly without a browser, and why the React layer (`app-store.tsx` and `components/`) stays thin.
+Files in `domain`, `data`, `watchlist`, `notes`, `backup`, `share`, `research`, `feed`, `alerts`, `storage`, `state/session.ts` and `state/process-tick.ts` are **plain TypeScript**. They take inputs and return outputs. That is why they can be tested quickly without a browser, and why the React layer (`app-store.tsx` and `components/`) stays thin.
 
 ---
 
@@ -542,9 +584,9 @@ bun test
 Expected result:
 
 ```
- 82 pass
+ 185 pass
  0 fail
-Ran 82 tests across 15 files.
+Ran 185 tests across 28 files.
 ```
 
 | Test file | What it checks |
@@ -559,10 +601,20 @@ Ran 82 tests across 15 files.
 | `alerts/evaluator.test.ts` | crossings, baseline, stale data, fire-once |
 | `storage/repository.test.ts` | IndexedDB and memory storage (via `fake-indexeddb`) |
 | `storage/load.test.ts` | startup never hangs when storage fails |
-| `storage/migration.test.ts` | a version-1 database upgrades to version 2 with its data kept; an old tab steps aside for a newer version |
+| `storage/migration.test.ts` | version-1 and version-2 databases upgrade to version 3 with their data kept; an old tab steps aside for a newer version |
 | `feed/demo-history.test.ts` | seeded daily candles are repeatable, valid OHLCV and on weekdays |
 | `state/quote-store.test.ts` | a price change notifies only that instrument's listeners |
-| `state/session.test.ts` | loading, feed subscription, alerts firing once, saving, the reset race, the "reload needed" signal |
+| `state/session.test.ts` | loading, lists, feed subscription (including market watch), alerts firing once, notes, saved screens, import/export, the reset race |
+| `watchlist/lists.test.ts`, `watchlist/tags.test.ts` | creating, renaming and deleting lists; parsing and filtering tags |
+| `notes/note.test.ts` | only allowed note formatting is accepted |
+| `backup/backup.test.ts` | backup files round-trip; bad, too-large or newer files are rejected |
+| `share/snapshot.test.ts` | share links encode and decode; size limit |
+| `alerts/notify.test.ts` | notification text and when to show one |
+| `research/indicators.test.ts` | sma, ema, rsi and vwap against known values |
+| `research/universe.test.ts` | each company once (NSE preferred), no indices |
+| `research/movers.test.ts`, `research/heatmap.test.ts` | ranking, ties, missing volume; sector averages and colour levels |
+| `research/screener.test.ts` | every filter, AND logic, missing data excluded; saved-screen rules |
+| `research/sparkline.test.ts`, `research/chart-data.test.ts` | no NaN on flat or short data; chart ranges, today's candle, averages |
 | `state/process-tick.test.ts` | one quote evaluated against many rules |
 
 The tests were written **before** the code they test (test-driven development). A good way to learn the codebase is to read a test file first, then its implementation.
@@ -635,9 +687,11 @@ Yes. `bun run build` produces a static page, and it can be deployed to any host 
 - Importing a backup **replaces** everything; there is no merge yet.
 - Share links hold at most about 8,000 characters. Long notes may not fit: leave notes out, or use Export instead.
 - Browser notifications only appear while the page is open (in another tab or behind another window). They are not push notifications.
+- Charts, movers, heatmap and screener use simulated history and prices, and cover only the app's ~45 demo stocks.
+- Sparklines and the 1D chart show only prices seen during this visit; they start empty after a reload.
+- While the Research panel is open, alerts are also checked for instruments that aren't in any list (only matters if you kept an alert after removing its stock).
 
 ### Planned next
-- 📊 Charts, sparklines, market movers, a sector heatmap and a simple screener
 - 🧠 Smarter alerts: % change, day-high/low breaks, moving-average crosses, RSI
 - 💼 A holdings tracker and a demo corporate-actions calendar
 - 📲 Installable app (PWA), command palette, theme toggle
@@ -655,7 +709,7 @@ Ready to change some code? These exercises go roughly from easy to hard:
 4. **Show percentage only.** Add a toggle to show either the absolute change or the percentage change.
 5. **Add a "percent move" alert type**, for example "alert me when TCS moves 2% from today's open". Start with a failing test in `evaluator.test.ts`.
 6. **Add "Undo" to the alert-deleted flow:** show a toast with an Undo button for 5 seconds instead of (or after) the confirmation in `ConfirmDialog.tsx`.
-7. **Use the new quote fields:** show the day's high and low under each price in `QuoteRow.tsx` (`quote.dayHigh`, `quote.dayLow`).
+7. **Add an EMA line to the chart:** `ema()` already exists in `src/research/indicators.ts`. Add a checkbox to `PriceChart.tsx` that draws a 20-day EMA next to the simple average.
 8. **Write a new provider** that replays prices from a JSON file, and plug it in via `page.tsx`.
 
 ---
@@ -685,6 +739,8 @@ House rules:
 - Design document: [`../docs/superpowers/specs/2026-12-22-market-watch-design.md`](../docs/superpowers/specs/2026-12-22-market-watch-design.md)
 - Build plan (task by task): [`../docs/superpowers/plans/2026-12-22-market-watch.md`](../docs/superpowers/plans/2026-12-22-market-watch.md)
 - Feature roadmap (Phases 0–5): [`../docs/superpowers/plans/2026-12-22-roadmap.md`](../docs/superpowers/plans/2026-12-22-roadmap.md)
+- Phase 2 plan (research and insight): [`../docs/superpowers/plans/2026-12-22-phase-2-research.md`](../docs/superpowers/plans/2026-12-22-phase-2-research.md)
+- [Lightweight Charts docs](https://tradingview.github.io/lightweight-charts/)
 - [Next.js docs](https://nextjs.org/docs) · [React docs](https://react.dev/) · [Tailwind CSS docs](https://tailwindcss.com/docs) · [Bun docs](https://bun.sh/docs) · [IndexedDB on MDN](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API) · [idb library](https://github.com/jakearchibald/idb)
 
 ---
