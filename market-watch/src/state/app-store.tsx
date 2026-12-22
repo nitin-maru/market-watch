@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import type { Quote } from "@/domain/types";
+import { notificationFor, shouldNotify } from "@/alerts/notify";
+import type { AlertEvent, Quote } from "@/domain/types";
 import { createDemoProvider } from "@/feed/demo-provider";
 import type { MarketStatus, QuoteProvider } from "@/feed/provider";
 import { openRepository, type Repository } from "@/storage/repository";
@@ -57,29 +58,20 @@ function useCtx(): Ctx {
 
 const EPOCH = new Date(0);
 
-export type AppStore = SessionState &
-  Pick<Session, "add" | "remove" | "pin" | "move" | "saveRule" | "deleteRule" | "toggleRule" | "rearm" | "bookmarkRule" | "dismissToast" | "resetAll"> & {
-    source: string;
-  };
+const ACTIONS = [
+  "add", "remove", "pin", "move", "setTags",
+  "createList", "renameList", "deleteList", "selectList", "addSharedList",
+  "saveRule", "deleteRule", "toggleRule", "rearm", "bookmarkRule", "dismissToast",
+  "saveNote", "setNotifications", "exportData", "importData", "resetAll",
+] as const;
+
+export type AppStore = SessionState & Pick<Session, (typeof ACTIONS)[number]> & { source: string };
 
 export function useAppStore(): AppStore {
   const { session: s } = useCtx();
   const state = useSyncExternalStore(s.subscribe, s.getState, s.getState);
-  return {
-    ...state,
-    source: s.provider.source,
-    add: s.add,
-    remove: s.remove,
-    pin: s.pin,
-    move: s.move,
-    saveRule: s.saveRule,
-    deleteRule: s.deleteRule,
-    toggleRule: s.toggleRule,
-    rearm: s.rearm,
-    bookmarkRule: s.bookmarkRule,
-    dismissToast: s.dismissToast,
-    resetAll: s.resetAll,
-  };
+  const actions = Object.fromEntries(ACTIONS.map((k) => [k, s[k]])) as Pick<Session, (typeof ACTIONS)[number]>;
+  return { ...state, ...actions, source: s.provider.source };
 }
 
 export function useQuote(instrumentId: string): Quote | undefined {
@@ -101,16 +93,29 @@ export function useMarketStatus(): MarketStatus {
   return session.provider.marketStatus(useNow());
 }
 
+/** Best-effort browser notifications for fired alerts (the in-app popup is always shown). */
+function notify(session: Session, events: AlertEvent[]) {
+  const permission = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  if (!shouldNotify({ enabled: session.getState().notifications, permission, pageFocused: document.hasFocus() })) return;
+  for (const e of events) {
+    const n = notificationFor(e);
+    try {
+      new Notification(n.title, { body: n.body, tag: n.tag });
+    } catch {
+      // Some browsers (e.g. Android Chrome) only allow notifications from a service worker.
+    }
+  }
+}
+
 export function AppStoreProvider(props: { children: React.ReactNode; provider?: QuoteProvider; repository?: Repository }) {
   const [ctx] = useState<Ctx>(() => {
     const repo = props.repository;
-    return {
-      session: createSession({
-        provider: props.provider ?? createDemoProvider(),
-        openRepository: async () => repo ?? (await openRepository()),
-      }),
-      clock: createClock(),
-    };
+    const session: Session = createSession({
+      provider: props.provider ?? createDemoProvider(),
+      openRepository: async () => repo ?? (await openRepository()),
+      onEvents: (events) => notify(session, events),
+    });
+    return { session, clock: createClock() };
   });
 
   useEffect(() => {
