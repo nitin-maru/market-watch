@@ -7,7 +7,7 @@ import { useAppStore } from "@/state/app-store";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 const link = "rounded px-2 py-1 text-sm underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Export a backup file, or replace everything from one. */
 export function DataControls() {
@@ -52,7 +52,7 @@ export function DataControls() {
       {pending && s && (
         <ConfirmDialog
           title="Replace everything in this browser with this backup?"
-          detail={`The backup${s.exportedAt ? ` from ${new Date(s.exportedAt).toLocaleString("en-IN")}` : ""} has ${plural(s.lists, "list")}, ${plural(s.instruments, "instrument")}, ${plural(s.rules, "alert")}, ${plural(s.notes, "note")} and ${plural(s.history, "history entry")}. Your current data will be deleted. Export it first if you might want it back.`}
+          detail={`The backup${s.exportedAt ? ` from ${new Date(s.exportedAt).toLocaleString("en-IN")}` : ""} has ${plural(s.lists, "list")}, ${plural(s.instruments, "instrument")}, ${plural(s.rules, "alert")}, ${plural(s.notes, "note")} and ${plural(s.history, "history entry", "history entries")}. Your current data will be deleted. Export it first if you might want it back.`}
           confirmLabel="Replace my data"
           onConfirm={async () => {
             await importData(pending.data);
