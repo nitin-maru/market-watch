@@ -684,6 +684,7 @@ House rules:
 - Product spec: [`../spec.md`](../spec.md)
 - Design document: [`../docs/superpowers/specs/2026-12-22-market-watch-design.md`](../docs/superpowers/specs/2026-12-22-market-watch-design.md)
 - Build plan (task by task): [`../docs/superpowers/plans/2026-12-22-market-watch.md`](../docs/superpowers/plans/2026-12-22-market-watch.md)
+- Feature roadmap (Phases 0–5): [`../docs/superpowers/plans/2026-12-22-roadmap.md`](../docs/superpowers/plans/2026-12-22-roadmap.md)
 - [Next.js docs](https://nextjs.org/docs) · [React docs](https://react.dev/) · [Tailwind CSS docs](https://tailwindcss.com/docs) · [Bun docs](https://bun.sh/docs) · [IndexedDB on MDN](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API) · [idb library](https://github.com/jakearchibald/idb)
 
 ---

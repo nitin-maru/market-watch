@@ -28,7 +28,7 @@ Demo in a current Chrome or Edge. Several features, such as anchor positioning, 
 
 ## market-watch/
 
-A separate app, unrelated to the demo page above: a Next.js (App Router) + TypeScript + Tailwind + Bun watchlist with price alerts, built from `spec.md`. Design and plan: `docs/superpowers/`.
+A separate app, unrelated to the demo page above: a Next.js (App Router) + TypeScript + Tailwind + Bun watchlist with price alerts, built from `spec.md`. Design, build plan and feature roadmap: `docs/superpowers/` (roadmap: `plans/2026-12-22-roadmap.md`).
 
 ```
 cd market-watch && bun install

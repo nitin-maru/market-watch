@@ -20,7 +20,7 @@ Two unrelated projects share this folder:
 |---|---|---|
 | What the product must do (requirements) | `spec.md` (root) | `docs/superpowers/specs/2026-12-22-market-watch-design.md` |
 | How v0.1 was designed / decided | `docs/superpowers/specs/2026-12-22-market-watch-design.md` | `docs/superpowers/plans/2026-12-22-market-watch.md` |
-| Feature roadmap (Phases 0–5) and what's next | `~/.claude/plans/nested-dancing-beaver-of-f024623c-0e9a-4689-978d-310c1284b49f.md` | `market-watch/README.md` → "Known limitations and roadmap" |
+| Feature roadmap (Phases 0–5) and what's next | `docs/superpowers/plans/2026-12-22-roadmap.md` | `market-watch/README.md` → "Known limitations and roadmap" |
 | How to install/run/test, features, guided tour, project structure, architecture, key concepts, FAQ | `market-watch/README.md` | root `README.md` (short pointer) |
 | Next.js 16 APIs and conventions (this version has breaking changes vs. training data) | `market-watch/node_modules/next/dist/docs/` | `market-watch/AGENTS.md` |
 | Rules for AI agents working in the repo | `CLAUDE.md` (root) | `market-watch/AGENTS.md` |
@@ -37,7 +37,7 @@ Code-level "docs" worth knowing about: module header comments in `market-watch/s
 - Alerts fire once, on a **crossing**; the first observation is only a baseline; stale data (>10 s) is ignored.
 - IndexedDB schema is v3 (stores: lists, rules, history, notes, settings, quoteCache, holdings); migrations live in `src/storage/idb-repository.ts`.
 - Each roadmap phase ships as its own branch + PR to `main`. Phase 0 = PR #1 (merged), Phase 1 = PR #2.
-- Root `AGENTS.md`, `index.html` and `.setting.json` are local-only (listed in `.git/info/exclude`); `CLAUDE.md` and `.claude/agents/` are committed. The roadmap file under `~/.claude/plans/` exists only on the author's machine.
+- Root `AGENTS.md`, `index.html` and `.setting.json` are local-only (listed in `.git/info/exclude`); `CLAUDE.md` and `.claude/agents/` are committed.
 
 ## How to work
 
