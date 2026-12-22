@@ -5,7 +5,7 @@ import { createRule, defaultDirection, isAlreadyPast } from "@/alerts/rules";
 import { getInstrument } from "@/data/catalog";
 import { formatINR, parseRupees } from "@/domain/money";
 import type { AlertRule, Direction, RuleKind } from "@/domain/types";
-import { useAppStore } from "@/state/app-store";
+import { useAppStore, useQuote } from "@/state/app-store";
 
 export const KIND_LABEL: Record<RuleKind, string> = { reminder: "Price reminder", target: "Target", stopLoss: "Stop loss" };
 
@@ -13,7 +13,8 @@ const field = "w-full rounded-lg border border-line bg-surface px-3 py-2 focus-v
 
 /** Mount only while open; `rule` given means edit. */
 export function RuleEditor({ instrumentId, rule, onClose }: { instrumentId: string; rule?: AlertRule; onClose: () => void }) {
-  const { quotes, saveRule } = useAppStore();
+  const { saveRule } = useAppStore();
+  const price = useQuote(instrumentId)?.price;
   const ref = useRef<HTMLDialogElement>(null);
   const priceRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<RuleKind>(rule?.kind ?? "target");
@@ -28,7 +29,6 @@ export function RuleEditor({ instrumentId, rule, onClose }: { instrumentId: stri
   }, []);
 
   const parsed = parseRupees(text);
-  const price = quotes[instrumentId]?.price;
   const past = parsed.ok && price !== undefined && isAlreadyPast({ direction, threshold: parsed.paise }, price);
   const symbol = getInstrument(instrumentId)?.symbol ?? instrumentId;
 

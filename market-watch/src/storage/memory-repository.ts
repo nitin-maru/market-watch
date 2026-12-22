@@ -8,6 +8,7 @@ export function createMemoryRepository(): Repository {
   const quotes = new Map<string, Quote>();
   return {
     persistent: false,
+    onClose: () => () => {},
     loadAll: async () => ({ watchlist: [...watchlist], rules: [...rules.values()], history: [...history] }),
     saveWatchlist: async (items) => void (watchlist = [...items]),
     putRule: async (r) => void rules.set(r.id, r),

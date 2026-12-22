@@ -20,6 +20,13 @@ export type Quote = {
   feedMode: FeedMode;
   exchangeTimestamp: string;
   receivedAt: string;
+  // Session and range figures; providers fill in what they have.
+  open?: number;
+  dayHigh?: number;
+  dayLow?: number;
+  volume?: number; // shares traded this session
+  high52w?: number;
+  low52w?: number;
 };
 
 export type RuleKind = "reminder" | "target" | "stopLoss";
@@ -55,3 +62,9 @@ export type AlertEvent = {
   price: number;
   at: string;
 };
+
+/** One trading day. Prices in paise; `date` is YYYY-MM-DD. */
+export type Candle = { date: string; open: number; high: number; low: number; close: number; volume: number };
+
+/** One observed price during the current session. */
+export type IntradayPoint = { at: string; price: number };
