@@ -1,3 +1,4 @@
+import { istDate } from "@/domain/time";
 import type { Candle, IntradayPoint, Quote } from "@/domain/types";
 import { sma } from "./indicators";
 
@@ -7,12 +8,10 @@ export type DailyRange = Exclude<ChartRange, "1D">;
 /** Trading sessions shown per range. */
 export const RANGE_DAYS: Record<DailyRange, number> = { "1W": 5, "1M": 21, "1Y": 250 };
 
-const istDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
-
 /** Today's (still forming) candle from the live quote, dated in IST; null if the quote lacks the day's figures. */
 export function todayCandle(q: Quote): Candle | null {
   if (q.open === undefined || q.dayHigh === undefined || q.dayLow === undefined || q.volume === undefined) return null;
-  return { date: istDate.format(new Date(q.exchangeTimestamp)), open: q.open, high: q.dayHigh, low: q.dayLow, close: q.price, volume: q.volume };
+  return { date: istDate(q.exchangeTimestamp), open: q.open, high: q.dayHigh, low: q.dayLow, close: q.price, volume: q.volume };
 }
 
 function withToday(history: Candle[], today: Candle | null): Candle[] {
