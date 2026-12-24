@@ -1,6 +1,6 @@
 import { EMPTY_CONTEXT, type Condition } from "@/alerts/conditions";
 import { applyRuleEdit, createRule, rearmRule, setRuleEnabled } from "@/alerts/rules";
-import type { AlertEvent, AlertRule, Direction, Quote, RuleKind, Watchlist, WatchlistItem } from "@/domain/types";
+import type { AlertEvent, AlertRule, Quote, RuleKind, Watchlist, WatchlistItem } from "@/domain/types";
 import type { QuoteProvider } from "@/feed/provider";
 import { isEmptyNote, noteId, type Note, type NoteDoc } from "@/notes/note";
 import { loadUserState } from "@/storage/load";

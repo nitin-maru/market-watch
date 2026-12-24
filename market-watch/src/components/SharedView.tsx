@@ -1,8 +1,8 @@
 "use client";
 
+import { describeCondition } from "@/alerts/conditions";
 import { useEffect, useState } from "react";
 import { getInstrument } from "@/data/catalog";
-import { formatINR } from "@/domain/money";
 import { decodeSnapshot, readShareFragment, type Snapshot } from "@/share/snapshot";
 import { useAppStore } from "@/state/app-store";
 import { noteId } from "@/notes/note";
@@ -85,7 +85,7 @@ export function SharedView() {
                 {levels.length > 0 && (
                   <ul className="mt-1 text-sm">
                     {levels.map((l, i) => (
-                      <li key={i}>{KIND_LABEL[l.kind]} {l.direction === "above" ? "≥" : "≤"} <span className="font-mono tabular-nums">{formatINR(l.threshold)}</span></li>
+                      <li key={i}>{KIND_LABEL[l.kind]}: {describeCondition(l.condition)}</li>
                     ))}
                   </ul>
                 )}

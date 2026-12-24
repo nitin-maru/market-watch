@@ -2,7 +2,8 @@ import { HISTORY_LIMIT, type UserData } from "@/storage/types";
 import { firstIssue, userDataSchema } from "./schema";
 
 export const BACKUP_FORMAT = "market-watch-backup";
-export const BACKUP_VERSION = 1;
+/** 2: alerts carry a condition (version 1 files, with flat price levels, still import). */
+export const BACKUP_VERSION = 2;
 export const MAX_BACKUP_BYTES = 5_000_000;
 
 export type BackupSummary = { lists: number; instruments: number; rules: number; history: number; notes: number; exportedAt: string };

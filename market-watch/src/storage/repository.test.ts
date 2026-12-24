@@ -8,11 +8,11 @@ import type { AlertEvent, AlertRule, Quote, Watchlist } from "@/domain/types";
 import type { Note } from "@/notes/note";
 
 const T = "2026-12-22T05:00:00.000Z";
-const rule: AlertRule = { id: "r1", instrumentId: "NSE:TCS", kind: "target", direction: "above", threshold: 100, enabled: true, bookmarked: false, createdAt: T };
+const rule: AlertRule = { id: "r1", instrumentId: "NSE:TCS", kind: "target", condition: { type: "price", direction: "above", threshold: 100 }, enabled: true, bookmarked: false, createdAt: T };
 const listA: Watchlist = { id: "a", name: "Main", position: 0, createdAt: T, items: [{ instrumentId: "NSE:TCS", pinned: true, pinnedAt: T, position: 0, tags: ["IT"] }] };
 const listB: Watchlist = { id: "b", name: "Banks", position: 1, createdAt: T, items: [] };
 const note: Note = { id: "instrument:NSE:TCS", doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "hi" }] }] }, updatedAt: T };
-const event = (i: number): AlertEvent => ({ id: `e${i}`, ruleId: "r1", instrumentId: "NSE:TCS", kind: "target", direction: "above", threshold: 100, price: 101, at: new Date(Date.parse(T) + i * 1000).toISOString() });
+const event = (i: number): AlertEvent => ({ id: `e${i}`, ruleId: "r1", instrumentId: "NSE:TCS", kind: "target", condition: { type: "price", direction: "above", threshold: 100 }, value: 101, level: 100, price: 101, at: new Date(Date.parse(T) + i * 1000).toISOString() });
 const quote: Quote = { instrumentId: "NSE:TCS", price: 1, prevClose: 1, currency: "INR", source: "s", feedMode: "demo", exchangeTimestamp: T, receivedAt: T };
 const EMPTY: UserData = { lists: [], rules: [], history: [], notes: [], settings: {} };
 

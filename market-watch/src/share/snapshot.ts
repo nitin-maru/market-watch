@@ -11,11 +11,12 @@ import { splitSections } from "@/watchlist/ordering";
  * and it cannot be revoked or updated once sent.
  */
 
-export const SNAPSHOT_VERSION = 1;
+/** 2: levels carry a condition (version 1 links, with flat price levels, still open). */
+export const SNAPSHOT_VERSION = 2;
 export const MAX_SHARE_CHARS = 8000;
 
 export type Snapshot = {
-  v: 1;
+  v: 1 | 2;
   name: string;
   items: string[];
   levels?: SharedLevel[];
@@ -23,7 +24,7 @@ export type Snapshot = {
 };
 
 const snapshotSchema = z.object({
-  v: z.literal(1),
+  v: z.union([z.literal(1), z.literal(2)]),
   name: z.string().trim().min(1).max(60),
   items: z.array(instrumentId).max(500),
   levels: z.array(levelSchema).max(1000).optional(),
@@ -35,11 +36,11 @@ export function buildSnapshot(list: Watchlist, rules: AlertRule[], notes: Note[]
   const { pinned, others } = splitSections(list.items);
   const items = [...pinned, ...others].map((i) => i.instrumentId);
   const listed = new Set(items);
-  const snap: Snapshot = { v: 1, name: list.name, items };
+  const snap: Snapshot = { v: 2, name: list.name, items };
   if (include.levels) {
     snap.levels = rules
       .filter((r) => listed.has(r.instrumentId))
-      .map(({ instrumentId, kind, direction, threshold }) => ({ instrumentId, kind, direction, threshold }));
+      .map(({ instrumentId, kind, condition }) => ({ instrumentId, kind, condition: { ...condition } }));
   }
   if (include.notes) {
     snap.notes = Object.fromEntries(

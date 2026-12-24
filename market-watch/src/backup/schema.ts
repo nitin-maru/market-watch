@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { upgradeEvent, upgradeRule } from "@/alerts/legacy";
 import { noteDocSchema } from "@/notes/note";
 import { MAX_LIST_NAME, MAX_LISTS } from "@/watchlist/lists";
 import type { Sector } from "@/data/catalog";
@@ -19,21 +20,42 @@ const id = z.string().min(1).max(100);
 const kind = z.enum(["reminder", "target", "stopLoss"]);
 const direction = z.enum(["above", "below"]);
 
-export const levelSchema = z.object({ instrumentId, kind, direction, threshold: paise });
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "not a YYYY-MM-DD date");
 
-export const ruleSchema = z.object({
-  id,
-  instrumentId,
-  kind,
-  direction,
-  threshold: paise,
-  enabled: z.boolean(),
-  bookmarked: z.boolean(),
-  createdAt: iso,
-  firedAt: iso.optional(),
-});
+export const conditionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("price"), direction, threshold: paise }),
+  z.object({ type: z.literal("percentChange"), direction, pct: z.number().finite().min(-100).max(10_000).refine((n) => n !== 0, "must not be 0") }),
+  z.object({ type: z.literal("prevDayBreak"), direction }),
+  z.object({ type: z.literal("week52Break"), direction }),
+  z.object({ type: z.literal("maCross"), direction, period: z.union([z.literal(20), z.literal(50), z.literal(200)]) }),
+  z.object({ type: z.literal("rsiLevel"), direction, level: z.number().finite().min(1).max(99) }),
+  z.object({ type: z.literal("volumeSpike"), multiple: z.number().finite().min(1.1).max(20) }),
+]);
 
-export const eventSchema = z.object({ id, ruleId: id, instrumentId, kind, direction, threshold: paise, price: paise, at: iso });
+// Files and links made before Phase 3 hold flat { direction, threshold } levels: upgrade them first.
+export const levelSchema = z.preprocess(upgradeRule, z.object({ instrumentId, kind, condition: conditionSchema }));
+
+export const ruleSchema = z.preprocess(
+  upgradeRule,
+  z.object({
+    id,
+    instrumentId,
+    kind,
+    condition: conditionSchema,
+    enabled: z.boolean(),
+    bookmarked: z.boolean(),
+    createdAt: iso,
+    validUntil: day.optional(),
+    repeat: z.object({ cooldownMinutes: z.union([z.literal(5), z.literal(15), z.literal(60), z.literal(1440)]) }).optional(),
+    firedAt: iso.optional(),
+  }),
+);
+
+const measured = z.number().finite();
+export const eventSchema = z.preprocess(
+  upgradeEvent,
+  z.object({ id, ruleId: id, instrumentId, kind, condition: conditionSchema, value: measured, level: measured, price: paise, at: iso }),
+);
 
 const itemSchema = z.object({
   instrumentId,
