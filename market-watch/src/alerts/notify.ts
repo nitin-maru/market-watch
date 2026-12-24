@@ -1,16 +1,12 @@
-import { getInstrument } from "@/data/catalog";
-import { formatINR } from "@/domain/money";
 import type { AlertEvent } from "@/domain/types";
+import { describeEvent } from "./messages";
 import { alertTitle } from "./rules";
 
 export type NotifyPermission = NotificationPermission | "unsupported";
 
 /** Text for a browser notification. `tag` lets the OS replace duplicates of the same alert. */
 export function notificationFor(e: AlertEvent): { title: string; body: string; tag: string } {
-  const inst = getInstrument(e.instrumentId);
-  const who = inst ? `${inst.symbol} (${inst.exchange})` : e.instrumentId;
-  const sign = e.direction === "above" ? "≥" : "≤";
-  return { title: alertTitle(e.kind), body: `${who} ${sign} ${formatINR(e.threshold)} · observed ${formatINR(e.price)} (demo data)`, tag: e.id };
+  return { title: alertTitle(e.kind), body: describeEvent(e), tag: e.id };
 }
 
 /**

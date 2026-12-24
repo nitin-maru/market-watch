@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { describeEvent } from "@/alerts/messages";
 import { alertTitle } from "@/alerts/rules";
-import { getInstrument } from "@/data/catalog";
-import { formatINR } from "@/domain/money";
 import { formatTimeIST } from "@/domain/time";
 import type { AlertEvent } from "@/domain/types";
 import { useAppStore } from "@/state/app-store";
@@ -21,7 +20,6 @@ function Toast({ e, onDismiss }: { e: AlertEvent; onDismiss: () => void }) {
     const id = setTimeout(() => dismissRef.current(), AUTO_DISMISS_MS);
     return () => clearTimeout(id);
   }, [e.id]);
-  const symbol = getInstrument(e.instrumentId)?.symbol ?? e.instrumentId;
   return (
     <div className="pointer-events-auto rounded-xl border border-accent bg-surface p-3 shadow-lg motion-safe:animate-[toast-in_200ms_ease-out]">
       <div className="flex items-start justify-between gap-3">
@@ -29,11 +27,9 @@ function Toast({ e, onDismiss }: { e: AlertEvent; onDismiss: () => void }) {
         <button onClick={onDismiss} aria-label="Dismiss alert" className="rounded px-1 text-muted hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">✕</button>
       </div>
       <p className="text-sm">
-        {symbol} · {KIND_LABEL[e.kind]} {e.direction === "above" ? "≥" : "≤"} {formatINR(e.threshold)}
+        {KIND_LABEL[e.kind]}: {describeEvent(e)}
       </p>
-      <p className="text-sm text-muted">
-        Observed {formatINR(e.price)} at {formatTimeIST(e.at)} IST
-      </p>
+      <p className="text-sm text-muted">at {formatTimeIST(e.at)} IST</p>
     </div>
   );
 }
