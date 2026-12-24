@@ -1,7 +1,7 @@
 ---
 name: docs-explorer
 description: Read-only documentation explorer for this repository. Use for ANY documentation-related exploration — finding what the spec, design doc, roadmap/plan, README, AGENTS.md or the bundled Next.js 16 docs say about a feature, API, rule or decision; checking whether docs match the code; or locating which doc (and which section) needs updating after a change. Returns concise answers with file:line citations, not file dumps.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash , MCPSearch
 model: inherit
 ---
 
