@@ -1,5 +1,7 @@
 "use client";
 
+import { EMPTY_CONTEXT, type DayContext } from "@/alerts/conditions";
+import { istDate } from "@/domain/time";
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { notificationFor, shouldNotify } from "@/alerts/notify";
 import type { AlertEvent, Candle, IntradayPoint, Quote } from "@/domain/types";
@@ -111,6 +113,13 @@ export function useDailyHistory(instrumentId: string): Candle[] {
 export function useDailyHistories(instrumentIds: readonly string[]): Readonly<Record<string, Candle[]>> {
   const { provider } = useCtx().session;
   return useMemo(() => Object.fromEntries(instrumentIds.map((id) => [id, provider.dailyHistory?.(id) ?? []])), [provider, instrumentIds]);
+}
+
+/** Today's levels for an instrument's condition alerts (yesterday's high/low, averages, …). */
+export function useDayContext(instrumentId: string): DayContext {
+  const { session } = useCtx();
+  const today = istDate(useNow());
+  return useMemo(() => (today ? session.ctxFor(instrumentId) : EMPTY_CONTEXT), [session, instrumentId, today]);
 }
 
 export function useNow(): Date {
