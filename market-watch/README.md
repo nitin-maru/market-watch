@@ -38,7 +38,7 @@ Market Watch lets you:
 - **Search** for Indian stocks and indices, such as RELIANCE, TCS, INFY, NIFTY 50 and SENSEX.
 - **Build a watchlist** and organise it: pin favourites to the top and reorder items.
 - **Watch prices move** on a live-updating (simulated) feed.
-- **Set price alerts**, for example "tell me when TCS goes above ₹4,200", and get a popup when the price crosses that level.
+- **Set alerts**, for example "tell me when TCS goes above ₹4,200" or "when INFY falls 2% from yesterday's close", and get a popup when it happens.
 - **Research**: candlestick charts, top gainers and losers, a sector heatmap and a simple stock screener, all on demo data.
 
 It is **local-first**: there is **no server, no database and no login**. Everything you create is stored **inside your own browser** using [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API). Close the tab, come back later, and your watchlist and alerts are still there.
@@ -90,6 +90,8 @@ If you read this codebase from top to bottom, you will see real-world examples o
 | Technical indicators (moving averages, RSI, VWAP) as small tested functions | `src/research/indicators.ts` |
 | Drawing an SVG sparkline with no chart library | `src/research/sparkline.ts`, `src/components/Sparkline.tsx` |
 | Wrapping a browser-only chart library in a client component | `src/components/PriceChart.tsx` |
+| Modelling many alert types as one tagged union that reduces to "value vs level" | `src/alerts/conditions.ts`, `src/alerts/evaluator.ts` |
+| Changing a stored data format safely (database migration plus tolerant import) | `src/alerts/legacy.ts`, `src/storage/idb-repository.ts` |
 
 ---
 
@@ -135,15 +137,27 @@ If you read this codebase from top to bottom, you will see real-world examples o
 
 ### Price alerts
 - Three alert types: **Reminder**, **Target** and **Stop loss**.
-- Every alert has an explicit direction: **above** or **below** a price.
-- An alert **fires once**, at the moment the price **crosses** your level, and then stays "Fired" until you **Re-arm** it.
+- Seven **conditions** to watch:
+  - **Price**: at or above / at or below a price.
+  - **% change** from the previous close, e.g. rises 2% or falls 3%.
+  - **Yesterday's high/low**: breaks above yesterday's high or below its low.
+  - **52-week high/low**: breaks above or below it.
+  - **Moving average**: crosses above or below its 20-, 50- or 200-day average.
+  - **RSI(14)**: rises to or falls to a level, e.g. 70 or 30.
+  - **Volume spike**: today's volume reaches N× its 20-day average.
+- An alert **fires once**, at the moment its condition is **crossed**, and then stays "Fired" until you **Re-arm** it. Set **Repeat after firing** (5 min, 15 min, 1 hour or next day) to have it re-arm itself after a cooldown; it still needs a fresh crossing to fire again.
+- **Valid until** (optional): after that date the alert shows **Expired** and never fires.
 - Alerts never fire on **stale** data, and never on the **very first** price seen. This prevents false alarms when the page loads.
 - If you set a level the price is already past, the editor warns you that it would not fire until the price comes back and crosses it.
-- **Pause / Resume**, **Edit**, **Bookmark** and **Delete** any alert. Deleting asks for confirmation, and keyboard focus returns to where you were after any dialog closes.
+- **Pause / Resume**, **Edit**, **Bookmark**, **Copy to…** and **Delete** any alert. Deleting asks for confirmation, and keyboard focus returns to where you were after any dialog closes.
+- **Copy to…** puts the same alert on another stock. A price level is moved to the same % distance from the other stock's price, and opens in the editor so you can check it.
+- Quick chips: **+5% / −5% / +10% / −10% from now** for a price, **±2% / ±5%** for % change.
+- **Click the chart** to set an alert at the price you clicked, or use **+ Alert at ₹…** next to the range tabs.
+- **All alerts** (a collapsible panel above Research) lists every alert. Filter it by **watchlist**, **#tag** or **sector**, then **Pause all**, **Resume all** or **Delete all…** for just that group.
 - Prices can be typed as `1234.5`, `.5`, `1,234.50` or Indian-style `1,23,456`. Typos like `1 2 3` are rejected instead of guessed.
 
 ### Notifications and history
-- An in-app popup appears with the message **"Your target or stop loss hit."** or **"Your price reminder hit."** It is announced to screen readers and closes itself after 8 seconds.
+- An in-app popup appears with the message **"Your target or stop loss hit."** or **"Your price reminder hit."**, followed by what happened in words, for example "INFY rose 2.1% from previous close · observed ₹1,532.40". The same wording is used in the history and in browser notifications. The popup is announced to screen readers and closes itself after 8 seconds.
 - An **Alert history** panel keeps the most recent 200 fired alerts.
 - 🔔 Optional **browser notifications**: tick **Browser notifications** at the bottom of the page and allow them when the browser asks. A system notification then appears when an alert fires while you're looking at another tab or app. The in-app popup still appears as well.
 
@@ -341,8 +355,11 @@ Try this five-minute walkthrough to see every feature.
 15. **Use the chart.** Select TCS. Under **Chart: TCS** switch between **1D**, **1W**, **1M** and **1Y**, and tick **20-day average**.
 16. **Open Research.** Click **Research (demo data)** near the bottom. **Movers** shows today's top gainers, losers and most traded; **Heatmap** shows every sector. Click **+ Add** next to a stock to add it to your list.
 17. **Screen and save.** In **Screener**, click **IT** and type `1,500` in **Min price**. Click **Save screen**, name it `IT over 1500`, then reload the page: the saved chip is still there.
-18. **Back up.** Click **Export backup** to download a `.json` file. **Import backup** puts it back (after a confirmation).
-19. **Clean up.** Click **Reset local data** → **Delete** to remove everything.
+18. **Try a smarter alert.** On TCS, click **+ Add alert**, choose Condition **% change**, click the **−2%** chip, and set **Valid until** to next Friday. Then click the chart above a recent high: a price alert opens, pre-filled at that level.
+19. **Copy an alert.** Click **Copy to…** on any alert and pick `INFY`.
+20. **Work with groups.** Open **All alerts** near the bottom, click **#IT** (from step 11), then **Pause all**. Only the IT alerts are paused. Click **Resume all**.
+21. **Back up.** Click **Export backup** to download a `.json` file. **Import backup** puts it back (after a confirmation).
+22. **Clean up.** Click **Reset local data** → **Delete** to remove everything.
 
 ---
 
@@ -404,8 +421,13 @@ market-watch/
     │   └── freshness.ts    #   isStale(), feed badge text
     │
     ├── alerts/
-    │   ├── rules.ts        #   create / edit / re-arm rules, popup titles
-    │   ├── evaluator.ts    #   decides whether a price update fires an alert
+    │   ├── conditions.ts   #   alert conditions; day context; measure → value vs level
+    │   ├── evaluator.ts    #   decides whether an update fires an alert (crossing, expiry, re-arm)
+    │   ├── rules.ts        #   create / edit / re-arm / copy rules, % quick levels, popup titles
+    │   ├── rule-form.ts    #   alert editor text → condition (with field errors)
+    │   ├── messages.ts     #   what happened, in words; a rule's status line
+    │   ├── groups.ts       #   All alerts filters: by list, tag or sector
+    │   ├── legacy.ts       #   reads alerts saved before conditions existed
     │   └── notify.ts       #   browser-notification text and when to show one
     │
     ├── storage/            # saving to the browser
@@ -419,7 +441,7 @@ market-watch/
     │   ├── session.ts      #   the app's core, no React: load, feed, alerts, saving
     │   ├── quote-store.ts  #   latest price per instrument, with per-instrument listeners
     │   ├── process-tick.ts #   runs every rule against one new quote
-    │   └── app-store.tsx   #   React hooks: useAppStore, useQuote, useNow, useAllQuotes, useIntraday, useDailyHistory(ies)
+    │   └── app-store.tsx   #   React hooks: useAppStore, useQuote, useNow, useAllQuotes, useIntraday, useDailyHistory(ies), useDayContext
     │
     └── components/         # React UI
         ├── Dashboard.tsx   #   overall page layout
@@ -429,7 +451,7 @@ market-watch/
         ├── QuoteRow.tsx    #   one instrument row
         ├── Sparkline.tsx   #   today's price line in a row
         ├── RangeBar.tsx    #   day / 52-week range bar
-        ├── PriceChart.tsx  #   chart for the selected instrument (Lightweight Charts)
+        ├── PriceChart.tsx  #   chart for the selected instrument (Lightweight Charts); click to set an alert
         ├── ResearchPanel.tsx # collapsible Research panel with tabs
         ├── Movers.tsx      #   gainers / losers / most active
         ├── Heatmap.tsx     #   sector heatmap
@@ -438,7 +460,9 @@ market-watch/
         ├── FeedBadge.tsx   #   Demo / Stale badge
         ├── StatusBar.tsx   #   market status, data source, storage warning
         ├── RuleList.tsx    #   alerts for the selected instrument
-        ├── RuleEditor.tsx  #   add / edit alert dialog
+        ├── RuleEditor.tsx  #   add / edit alert dialog (conditions, chips, expiry, repeat)
+        ├── CopyRuleDialog.tsx # pick a stock to copy an alert to
+        ├── AllAlerts.tsx   #   every alert, filtered by list / tag / sector, with bulk actions
         ├── AlertToaster.tsx#   popups when alerts fire
         ├── AlertHistory.tsx#   list of fired alerts
         ├── NoteEditor.tsx  #   TipTap editor with toolbar and autosave
@@ -471,6 +495,7 @@ flowchart TD
         Quotes["state/quote-store.ts<br/>(latest prices)"]
         Tick["state/process-tick.ts"]
         Eval["alerts/evaluator.ts"]
+        Cond["alerts/conditions.ts<br/>(day context, value vs level)"]
         Feed["feed/provider.ts<br/>QuoteProvider interface"]
         Demo["feed/demo-provider.ts<br/>simulated prices"]
         Repo["storage/*<br/>Repository"]
@@ -482,6 +507,8 @@ flowchart TD
     Feed -- "quote every 1.5 s" --> Store
     Store -- "new quote + rules" --> Tick
     Tick --> Eval
+    Feed -- "daily history" --> Cond
+    Cond --> Eval
     Eval -- "fired? → AlertEvent" --> Store
     Store -- "save watchlist / rules / history" --> Repo
     Repo --> IDB
@@ -499,7 +526,7 @@ flowchart TD
 
 1. The **demo provider** creates a new `Quote` for each instrument in your lists (or for every instrument while the Research panel is open).
 2. The **session** (`state/session.ts`) receives it and puts it in the **quote store**. Only the row showing that instrument re-renders, through `useQuote(id)`.
-3. The session calls **`processTick(rules, quote, now)`**, which runs **`evaluateRule`** for every alert on that instrument.
+3. The session calls **`processTick(rules, quote, now, ctxFor)`**, which runs **`evaluateRule`** for every alert on that instrument. Each condition is **measured** into a value and a level (`measure()` in `alerts/conditions.ts`): for a price alert that is the price and your threshold; for a moving-average alert it is the price and the average; for RSI it is the RSI and your level. Levels that need history come from a **day context** built once per instrument per day from completed daily candles (`ctxFor`). Expired alerts are skipped, and fired alerts with a repeat re-arm once their cooldown has passed.
 4. If an alert's level was **crossed**, the evaluator returns an **`AlertEvent`**. The session then:
    - marks the rule as fired and saves it,
    - adds the event to the alert history and saves it,
@@ -530,16 +557,20 @@ Computers store decimal numbers like `0.1 + 0.2` imprecisely (try it in a browse
 
 ### 2. Alerts fire on a **crossing**, not on a level
 
-An alert "above ₹100" does **not** fire just because the price is above ₹100. It fires when the **previous** price was **below** ₹100 and the **new** price is **at or above** ₹100:
+An alert "above ₹100" does **not** fire just because the price is above ₹100. It fires when the **previous** price was **below** ₹100 and the **new** price is **at or above** ₹100.
+
+Every condition works the same way, because each one is turned into a **value** and a **level** (price vs ₹100, % change vs 2, RSI vs 70, volume vs 2× average…). The evaluator only looks at `value − level`:
 
 ```
-previous < level  AND  new >= level   → fire  (direction "above")
-previous > level  AND  new <= level   → fire  (direction "below")
+previous < 0  AND  now >= 0   → fire  (direction "above")
+previous > 0  AND  now <= 0   → fire  (direction "below")
 ```
+
+If the data a condition needs is missing (no history yet, no volume figure), the reading is ignored and no baseline is kept, so it can't fire by surprise when the data appears.
 
 Why? If you open the app and the price is already above your level, you don't want a surprise alert. The first price seen after loading only sets a **baseline**.
 
-Once fired, the rule records `firedAt` and stays quiet until you press **Re-arm**.
+Once fired, the rule records `firedAt` and stays quiet until you press **Re-arm**, or until its **repeat** cooldown passes. A re-armed rule starts a fresh baseline, so it needs a new crossing. A rule past its **valid until** date is skipped.
 
 ### 3. Stale data is never trusted
 
@@ -565,7 +596,7 @@ The rest of the app only talks to this interface. The demo feed is one implement
 ### 5. Storage behind a `Repository` interface
 
 The app never touches IndexedDB directly. It calls a `Repository` (`src/storage/types.ts`) with methods for the watchlist, rules, history and cached quotes. There are two implementations:
-- **`idb-repository.ts`**: real persistence. Database `market-watch`, **version 3**, with object stores `lists`, `rules`, `history`, `notes`, `settings` (active list, notifications, saved screens) and `quoteCache`, plus `holdings`, which is reserved for an upcoming feature. Upgrades run step by step in `upgrade()` (`case 0`, then `case 1`…), so a browser on an older version keeps all its data (version 3 moved the old single `watchlist` store into the first list). If another tab opens a newer version, this tab steps aside and shows a "Reload" banner.
+- **`idb-repository.ts`**: real persistence. Database `market-watch`, **version 4**, with object stores `lists`, `rules`, `history`, `notes`, `settings` (active list, notifications, saved screens) and `quoteCache`, plus `holdings`, which is reserved for an upcoming feature. Upgrades run step by step in `upgrade()` (`case 0`, then `case 1`…), so a browser on an older version keeps all its data (version 3 moved the old single `watchlist` store into the first list; version 4 turned every saved alert and history entry into the condition format). Older backup files and share links are converted the same way when they're read. If another tab opens a newer version, this tab steps aside and shows a "Reload" banner.
 - **`memory-repository.ts`**: a fallback that forgets everything on reload.
 
 You can inspect the saved data yourself: open **DevTools → Application → IndexedDB → market-watch**.
@@ -585,9 +616,9 @@ bun test
 Expected result:
 
 ```
- 189 pass
+ 249 pass
  0 fail
-Ran 189 tests across 29 files.
+Ran 249 tests across 34 files.
 ```
 
 | Test file | What it checks |
@@ -598,19 +629,22 @@ Ran 189 tests across 29 files.
 | `watchlist/ordering.test.ts` | add, remove, pin, unpin and move rules |
 | `feed/demo-provider.test.ts` | ticks, pause/resume, unknown ids ignored (with fake timers) |
 | `feed/freshness.test.ts` | the 10-second stale rule |
-| `alerts/rules.test.ts` | creating, editing and re-arming rules |
-| `alerts/evaluator.test.ts` | crossings, baseline, stale data, fire-once |
+| `alerts/rules.test.ts` | creating, editing, re-arming and copying rules; % quick levels |
+| `alerts/evaluator.test.ts` | crossings for each condition, baseline, stale and missing data, fire-once, expiry, repeat cooldown |
+| `alerts/conditions.test.ts` | day context from history; measuring every condition; descriptions |
+| `alerts/messages.test.ts`, `alerts/rule-form.test.ts` | alert wording and status lines; editor input and error messages |
+| `alerts/groups.test.ts`, `alerts/legacy.test.ts` | All alerts filters; old alerts read as price conditions |
 | `storage/repository.test.ts` | IndexedDB and memory storage (via `fake-indexeddb`) |
 | `storage/load.test.ts` | startup never hangs when storage fails |
-| `storage/migration.test.ts` | version-1 and version-2 databases upgrade to version 3 with their data kept; an old tab steps aside for a newer version |
+| `storage/migration.test.ts` | version-1, -2 and -3 databases upgrade to version 4 with their data kept (alerts and history become conditions); an old tab steps aside for a newer version |
 | `feed/demo-history.test.ts` | seeded daily candles are repeatable, valid OHLCV and on weekdays |
 | `state/quote-store.test.ts` | a price change notifies only that instrument's listeners |
-| `state/session.test.ts` | loading, lists, feed subscription (including market watch), alerts firing once, notes, saved screens, import/export, the reset race |
+| `state/session.test.ts` | loading, lists, feed subscription (including market watch), alerts firing once, condition alerts with the day context, bulk pause/delete and copy, notes, saved screens, import/export, the reset race |
 | `watchlist/lists.test.ts`, `watchlist/tags.test.ts` | creating, renaming and deleting lists; parsing and filtering tags |
 | `notes/note.test.ts` | only allowed note formatting is accepted |
-| `backup/backup.test.ts` | backup files round-trip; bad, too-large or newer files are rejected |
-| `share/snapshot.test.ts` | share links encode and decode; size limit |
-| `alerts/notify.test.ts` | notification text and when to show one |
+| `backup/backup.test.ts` | backup files round-trip (every condition type); older files still import; bad, too-large or newer files are rejected |
+| `share/snapshot.test.ts` | share links encode and decode; older links still open; size limit |
+| `alerts/notify.test.ts` | notification titles and condition wording; when to show one |
 | `research/indicators.test.ts` | sma, ema, rsi and vwap against known values |
 | `research/universe.test.ts` | each company once (NSE preferred), no indices |
 | `research/movers.test.ts`, `research/heatmap.test.ts` | ranking, ties, missing volume; sector averages and colour levels |
@@ -650,7 +684,7 @@ The React components are checked by hand in the browser (see the [guided tour](#
 | Commands fail with "no package.json found" | You're in the wrong folder. `cd market-watch` first. |
 | The app shows **"Not saved on this device"** | Your browser is blocking IndexedDB (common in private/incognito windows). Use a normal window. |
 | All prices show **Stale** | The tab was hidden or your computer slept. Prices recover within 1–2 seconds of returning to the tab. |
-| An alert didn't fire even though the price is past my level | Alerts fire only on a **crossing**. If the price was already past the level when you saved, it must first move back and then cross again. Also check the alert isn't **Paused** or already **Fired** (press **Re-arm**). |
+| An alert didn't fire even though the price is past my level | Alerts fire only on a **crossing**. If the price was already past the level when you saved, it must first move back and then cross again. Also check the alert isn't **Paused**, **Expired** (past its **Valid until** date) or already **Fired** (press **Re-arm**). Moving-average, RSI, 52-week and volume alerts also need a few weeks of history. |
 | I want to start fresh | Click **Reset local data**, or in DevTools go to Application → IndexedDB → delete `market-watch`. |
 | Type errors in the editor about `bun:test` | Run `bun install` so `@types/bun` is present, then restart your editor's TypeScript server. |
 
@@ -690,10 +724,12 @@ Yes. `bun run build` produces a static page, and it can be deployed to any host 
 - Browser notifications only appear while the page is open (in another tab or behind another window). They are not push notifications.
 - Charts, movers, heatmap and screener use simulated history and prices, and cover only the app's ~45 demo stocks.
 - Sparklines and the 1D chart show only prices seen during this visit; they start empty after a reload.
-- While the Research panel is open, alerts are also checked for instruments that aren't in any list (only matters if you kept an alert after removing its stock).
+- While the Research panel is open, alerts are also checked for instruments that aren't in any list (only matters if you kept an alert after removing its stock). Otherwise an alert on a stock that isn't in any list (for example one made with **Copy to…**) is only checked once you add the stock to a list.
+- Yesterday's high/low, 52-week, moving-average, RSI and volume alerts use simulated daily history, and only completed days (today's candle is left out of the levels).
+- A repeating alert re-arms on the first price update after its cooldown, not exactly on the minute.
+- Groups are views over lists, tags and sectors; they can't be named or saved.
 
 ### Planned next
-- 🧠 Smarter alerts: % change, day-high/low breaks, moving-average crosses, RSI
 - 💼 A holdings tracker and a demo corporate-actions calendar
 - 📲 Installable app (PWA), command palette, theme toggle
 - 📡 A real data provider behind a server relay
@@ -708,7 +744,7 @@ Ready to change some code? These exercises go roughly from easy to hard:
 2. **Change the tick speed.** Make the demo feed tick every 1 second instead of 1.5 s (`demo-provider.ts`).
 3. **Change the stale timeout** to 15 seconds. Which test breaks first? Update it.
 4. **Show percentage only.** Add a toggle to show either the absolute change or the percentage change.
-5. **Add a "percent move" alert type**, for example "alert me when TCS moves 2% from today's open". Start with a failing test in `evaluator.test.ts`.
+5. **Add a new alert condition**, for example "moves 2% from today's open". Add it to the `Condition` union in `src/alerts/conditions.ts`, start with a failing test in `conditions.test.ts`, then let TypeScript show you every `switch` that needs a new case.
 6. **Add "Undo" to the alert-deleted flow:** show a toast with an Undo button for 5 seconds instead of (or after) the confirmation in `ConfirmDialog.tsx`.
 7. **Add an EMA line to the chart:** `ema()` already exists in `src/research/indicators.ts`. Add a checkbox to `PriceChart.tsx` that draws a 20-day EMA next to the simple average.
 8. **Write a new provider** that replays prices from a JSON file, and plug it in via `page.tsx`.
@@ -741,6 +777,7 @@ House rules:
 - Build plan (task by task): [`../docs/superpowers/plans/2026-12-22-market-watch.md`](../docs/superpowers/plans/2026-12-22-market-watch.md)
 - Feature roadmap (Phases 0–5): [`../docs/superpowers/plans/2026-12-22-roadmap.md`](../docs/superpowers/plans/2026-12-22-roadmap.md)
 - Phase 2 plan (research and insight): [`../docs/superpowers/plans/2026-12-22-phase-2-research.md`](../docs/superpowers/plans/2026-12-22-phase-2-research.md)
+- Phase 3 plan (smart alerts): [`../docs/superpowers/plans/2026-12-24-phase-3-smart-alerts.md`](../docs/superpowers/plans/2026-12-24-phase-3-smart-alerts.md)
 - [Lightweight Charts docs](https://tradingview.github.io/lightweight-charts/)
 - [Next.js docs](https://nextjs.org/docs) · [React docs](https://react.dev/) · [Tailwind CSS docs](https://tailwindcss.com/docs) · [Bun docs](https://bun.sh/docs) · [IndexedDB on MDN](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API) · [idb library](https://github.com/jakearchibald/idb)
 
