@@ -1,4 +1,4 @@
-import { EMPTY_CONTEXT } from "@/alerts/conditions";
+import { EMPTY_CONTEXT, type Condition } from "@/alerts/conditions";
 import { applyRuleEdit, createRule, rearmRule, setRuleEnabled } from "@/alerts/rules";
 import type { AlertEvent, AlertRule, Direction, Quote, RuleKind, Watchlist, WatchlistItem } from "@/domain/types";
 import type { QuoteProvider } from "@/feed/provider";
@@ -37,7 +37,7 @@ export type SessionState = {
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 /** An alert level carried by a share link (no ids or state, just the level). */
-export type SharedLevel = { instrumentId: string; kind: RuleKind; direction: Direction; threshold: number };
+export type SharedLevel = { instrumentId: string; kind: RuleKind; condition: Condition };
 
 export type Session = {
   readonly provider: QuoteProvider;

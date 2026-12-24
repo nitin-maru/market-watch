@@ -359,13 +359,13 @@ test("importData replaces everything, in storage and on screen", async () => {
 test("addSharedList creates a new list (unique name) with fresh alert rules, and selects it", async () => {
   const { s, repo } = await setup();
   s.createList("Tech picks");
-  const r = s.addSharedList("Tech picks", ["NSE:TCS", "NSE:INFY"], [{ instrumentId: "NSE:TCS", kind: "target", direction: "above", threshold: 450000 }]);
+  const r = s.addSharedList("Tech picks", ["NSE:TCS", "NSE:INFY"], [{ instrumentId: "NSE:TCS", kind: "target", condition: { type: "price", direction: "above", threshold: 450000 } }]);
   expect(r).toEqual({ ok: true, name: "Tech picks (2)" });
   const st = s.getState();
   const added = st.lists.find((l) => l.id === st.activeListId)!;
   expect(added.name).toBe("Tech picks (2)");
   expect(added.items.map((i) => i.instrumentId)).toEqual(["NSE:TCS", "NSE:INFY"]);
-  expect(st.rules.map((x) => [x.instrumentId, x.threshold, x.enabled])).toEqual([["NSE:TCS", 450000, true]]);
+  expect(st.rules.map((x) => [x.instrumentId, x.condition.type === "price" && x.condition.threshold, x.enabled])).toEqual([["NSE:TCS", 450000, true]]);
   expect((await repo.loadAll()).rules.length).toBe(1);
 });
 
