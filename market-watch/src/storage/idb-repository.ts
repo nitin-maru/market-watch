@@ -1,11 +1,12 @@
 import { wrap, type DBSchema, type IDBPDatabase } from "idb";
 import type { AlertEvent, AlertRule, Quote, Watchlist, WatchlistItem } from "@/domain/types";
 import type { Note } from "@/notes/note";
+import { upgradeEvent, upgradeRule } from "@/alerts/legacy";
 import { DEFAULT_LIST_ID, DEFAULT_LIST_NAME } from "@/watchlist/lists";
 import { HISTORY_LIMIT, type Repository, type Settings } from "./types";
 
 export const DB_NAME = "market-watch";
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const SETTINGS_KEY = "app";
 type SettingsRecord = Settings & { key: string };
@@ -54,6 +55,20 @@ function upgrade(db: IDBDatabase, oldVersion: number, tx: IDBTransaction) {
         }
         db.deleteObjectStore("watchlist");
       };
+    }
+    // falls through
+    case 3: {
+      // v4: alerts watch a condition; flat { direction, threshold } price levels become { type: "price", … }.
+      for (const [store, upgrade] of [["rules", upgradeRule], ["history", upgradeEvent]] as const) {
+        const cursor = tx.objectStore(store).openCursor();
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (!c) return;
+          const next = upgrade(c.value);
+          if (next !== c.value) c.update(next);
+          c.continue();
+        };
+      }
     }
   }
 }
