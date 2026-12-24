@@ -50,3 +50,8 @@ export function intradaySeries(points: IntradayPoint[]): { time: number; value: 
 export function candleColors(up: string, down: string) {
   return { upColor: "transparent", borderUpColor: up, wickUpColor: up, downColor: down, borderDownColor: down, wickDownColor: down };
 }
+
+/** lightweight-charts throws if `update` gets a time older than the last bar; equal times replace it. */
+export function isNewer(time: number | string, last: number | string | undefined): boolean {
+  return last === undefined || time >= last;
+}

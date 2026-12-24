@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Candle } from "@/domain/types";
-import { averageSeries, candleColors, candleSeries, intradaySeries, RANGE_DAYS, todayCandle } from "./chart-data";
+import { averageSeries, candleColors, candleSeries, intradaySeries, isNewer, RANGE_DAYS, todayCandle } from "./chart-data";
 import { quote } from "./fixtures.test-util";
 
 const day = (i: number) => new Date(Date.UTC(2025, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
@@ -56,4 +56,14 @@ test("candle colours: up candles are hollow so direction shows by shape, not col
   expect(c.wickUpColor).toBe("green");
   expect(c.downColor).toBe("red");
   expect(c.borderDownColor).toBe("red");
+});
+
+test("isNewer: chart updates only move forward (equal time replaces the last point)", () => {
+  expect(isNewer(10, undefined)).toBe(true);
+  expect(isNewer(10, 9)).toBe(true);
+  expect(isNewer(10, 10)).toBe(true);
+  expect(isNewer(9, 10)).toBe(false);
+  expect(isNewer("2026-12-24", "2026-12-23")).toBe(true);
+  expect(isNewer("2026-12-24", "2026-12-24")).toBe(true);
+  expect(isNewer("2026-12-22", "2026-12-23")).toBe(false);
 });

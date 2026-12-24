@@ -1,12 +1,15 @@
 "use client";
 
-import type { IChartApi, ISeriesApi, SeriesType, Time } from "lightweight-charts";
+import type { IChartApi, ISeriesApi, MouseEventParams, SeriesType, Time } from "lightweight-charts";
 import { useEffect, useId, useRef, useState } from "react";
 import { getInstrument } from "@/data/catalog";
 import { change, formatINR } from "@/domain/money";
 import type { Candle } from "@/domain/types";
-import { averageSeries, candleColors, candleSeries, intradaySeries, todayCandle, type ChartRange, type DailyRange } from "@/research/chart-data";
+import type { RuleForm } from "@/alerts/rule-form";
+import { averageSeries, candleColors, candleSeries, intradaySeries, isNewer, todayCandle, type ChartRange, type DailyRange } from "@/research/chart-data";
 import { useDailyHistory, useIntraday, useQuote } from "@/state/app-store";
+import { RuleEditor } from "./RuleEditor";
+import { useReturnFocus } from "./use-return-focus";
 
 const RANGES: { id: ChartRange; label: string; long: string }[] = [
   { id: "1D", label: "1D", long: "today" },
@@ -38,7 +41,10 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
   const [showAvg, setShowAvg] = useState(false);
   const [chart, setChart] = useState<Chart>();
   const box = useRef<HTMLDivElement>(null);
-  const series = useRef<{ main?: ISeriesApi<SeriesType>; avg?: ISeriesApi<"Line"> }>({});
+  const series = useRef<{ main?: ISeriesApi<SeriesType>; avg?: ISeriesApi<"Line">; last?: number | string; lastAvg?: string }>({});
+  const [alertAt, setAlertAt] = useState<Partial<RuleForm>>();
+  const alertBtn = useRef<HTMLButtonElement>(null);
+  const focus = useReturnFocus(alertBtn);
   const panelId = useId();
 
   const q = useQuote(instrumentId);
@@ -49,9 +55,23 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
   const symbol = getInstrument(instrumentId)?.symbol ?? instrumentId;
 
   // Latest data for effects that should not re-run on every tick.
-  const data = useRef({ history, intraday, today });
+  const data = useRef({ history, intraday, today, price: q?.price });
   useEffect(() => {
-    data.current = { history, intraday, today };
+    data.current = { history, intraday, today, price: q?.price };
+  });
+
+  /** Open the alert editor with a price level (in paise), above or below the current price. */
+  const alertAtPrice = (paise: number) => {
+    const now = data.current.price;
+    setAlertAt({ type: "price", price: (paise / 100).toFixed(2), direction: now === undefined || paise >= now ? "above" : "below" });
+  };
+  // The chart is created once; its click handler reaches the latest render through this ref.
+  const onChartPrice = useRef<(paise: number) => void>(() => {});
+  useEffect(() => {
+    onChartPrice.current = (paise) => {
+      focus.remember();
+      alertAtPrice(paise);
+    };
   });
 
   // Create the chart once, in the browser only (the library needs `window`).
@@ -70,10 +90,20 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
         timeScale: { borderColor: token("--line"), tickMarkFormatter: (t: Time) => formatTime(t) },
         localization: { timeFormatter: formatTime, priceFormatter: (p: number) => `₹${p.toFixed(2)}` },
       });
+      // Clicking the chart sets an alert at the price under the pointer.
+      onClick = (p: MouseEventParams) => {
+        const main = series.current.main;
+        const price = p.point && main ? main.coordinateToPrice(p.point.y) : null;
+        if (price === null || !(price > 0)) return;
+        onChartPrice.current(Math.round(price * 100));
+      };
+      created.subscribeClick(onClick);
       setChart({ lib, chart: created });
     });
+    let onClick: ((p: MouseEventParams) => void) | undefined;
     return () => {
       disposed = true;
+      if (onClick) created?.unsubscribeClick(onClick);
       created?.remove();
       series.current = {};
     };
@@ -95,17 +125,23 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
 
     if (range === "1D") {
       const line = c.addSeries(lib.LineSeries, { color: accent, lineWidth: 2, priceFormat });
-      line.setData(intradaySeries(pts).map((p) => ({ time: p.time as Time, value: rupees(p.value) })));
+      const points = intradaySeries(pts);
+      line.setData(points.map((p) => ({ time: p.time as Time, value: rupees(p.value) })));
       series.current.main = line;
+      series.current.last = points.at(-1)?.time;
       c.timeScale().applyOptions({ timeVisible: true, secondsVisible: false });
     } else {
       const candles = c.addSeries(lib.CandlestickSeries, { ...candleColors(up, down), priceFormat });
-      candles.setData(candleSeries(h, t, range).map(toCandle));
+      const shownCandles = candleSeries(h, t, range);
+      candles.setData(shownCandles.map(toCandle));
       series.current.main = candles;
+      series.current.last = shownCandles.at(-1)?.date;
       if (showAvg) {
         const avg = c.addSeries(lib.LineSeries, { color: accent, lineWidth: 2, priceFormat, priceLineVisible: false, lastValueVisible: false });
-        avg.setData(averageSeries(h, t, range, period).map((p) => ({ time: p.date, value: rupees(p.value) })));
+        const avgPoints = averageSeries(h, t, range, period);
+        avg.setData(avgPoints.map((p) => ({ time: p.date, value: rupees(p.value) })));
         series.current.avg = avg;
+        series.current.lastAvg = avgPoints.at(-1)?.date;
       }
       c.timeScale().applyOptions({ timeVisible: false });
     }
@@ -114,15 +150,24 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
 
   // Live updates: move the last point instead of rebuilding the chart.
   useEffect(() => {
-    const { main, avg } = series.current;
+    const s = series.current;
+    const { main, avg } = s;
     if (!chart || !main) return;
+    // A source may deliver an out-of-order timestamp; the library throws on those, so skip them.
     if (range === "1D") {
       const last = intradaySeries(intraday).at(-1);
-      if (last) main.update({ time: last.time as Time, value: rupees(last.value) });
-    } else if (today) {
+      if (last && isNewer(last.time, s.last)) {
+        main.update({ time: last.time as Time, value: rupees(last.value) });
+        s.last = last.time;
+      }
+    } else if (today && isNewer(today.date, s.last)) {
       main.update(toCandle(today));
+      s.last = today.date;
       const a = avg && averageSeries(history, today, range, period).at(-1);
-      if (avg && a) avg.update({ time: a.date, value: rupees(a.value) });
+      if (avg && a && isNewer(a.date, s.lastAvg)) {
+        avg.update({ time: a.date, value: rupees(a.value) });
+        s.lastAvg = a.date;
+      }
     }
     // `q` changes on every tick; `today` and `intraday` are derived from it.
   }, [chart, q]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -143,6 +188,19 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
         <h2 id={`${panelId}-h`} className="font-semibold">
           Chart: {symbol} <span className="rounded bg-warn/15 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-warn">Demo</span>
         </h2>
+        <div className="flex flex-wrap items-center gap-2">
+        {q && (
+          <button
+            ref={alertBtn}
+            onClick={() => {
+              focus.remember();
+              alertAtPrice(q.price);
+            }}
+            className="rounded px-2 py-1 text-xs hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            + Alert at {formatINR(q.price)}
+          </button>
+        )}
         <div role="tablist" aria-label="Chart range" className="flex gap-1">
           {RANGES.map((r) => (
             <button
@@ -160,12 +218,14 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
             </button>
           ))}
         </div>
+        </div>
       </div>
       <div id={panelId} role="tabpanel" aria-label={summary}>
         <div ref={box} aria-hidden className="h-64 w-full" />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
         <span>{summary}</span>
+        <span>Tip: click the chart to set an alert at that price.</span>
         {range !== "1D" && (
           <label className="flex items-center gap-1.5">
             <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={showAvg} onChange={(e) => setShowAvg(e.target.checked)} />
@@ -173,6 +233,16 @@ export function PriceChart({ instrumentId }: { instrumentId: string }) {
           </label>
         )}
       </div>
+      {alertAt && (
+        <RuleEditor
+          instrumentId={instrumentId}
+          defaults={alertAt}
+          onClose={() => {
+            setAlertAt(undefined);
+            focus.restore();
+          }}
+        />
+      )}
     </section>
   );
 }
