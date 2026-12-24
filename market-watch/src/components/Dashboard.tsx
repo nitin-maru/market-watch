@@ -10,6 +10,7 @@ import { InstrumentNotes } from "./InstrumentNotes";
 import { ListTabs } from "./ListTabs";
 import { NotificationToggle } from "./NotificationToggle";
 import { PriceChart } from "./PriceChart";
+import { AllAlerts } from "./AllAlerts";
 import { ResearchPanel } from "./ResearchPanel";
 import { ResetDataButton } from "./ResetDataButton";
 import { RuleList } from "./RuleList";
@@ -46,6 +47,7 @@ export function Dashboard() {
           <AlertHistory />
         </div>
       </main>
+      <AllAlerts onSelect={setPicked} />
       <ResearchPanel onSelect={setPicked} />
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
         <p>Informational only. Alerts use observed demo feed updates, may be delayed or missed, and are not orders.</p>
