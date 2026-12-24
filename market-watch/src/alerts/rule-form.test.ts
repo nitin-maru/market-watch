@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { CONDITION_LABEL, formFromRule, readRuleForm, type RuleForm } from "./rule-form";
+import { CONDITION_LABEL, formFromRule, readRuleForm, showErrorsAtOpen, type RuleForm } from "./rule-form";
 import type { Condition } from "./conditions";
 import type { AlertRule } from "@/domain/types";
 
@@ -61,4 +61,16 @@ test("labels for every condition type", () => {
     price: "Price", percentChange: "% change", prevDayBreak: "Yesterday's high/low", week52Break: "52-week high/low",
     maCross: "Moving average", rsiLevel: "RSI", volumeSpike: "Volume spike",
   });
+});
+
+test("a typed negative % means a fall, whatever direction was picked", () => {
+  expect(read({ type: "percentChange", direction: "above", pct: "-3" })).toEqual({ ok: true, value: { kind: "target", condition: { type: "percentChange", direction: "below", pct: -3 } } });
+  expect(read({ type: "percentChange", direction: "above", pct: "−2.5" })).toEqual({ ok: true, value: { kind: "target", condition: { type: "percentChange", direction: "below", pct: -2.5 } } });
+  expect(read({ type: "percentChange", direction: "below", pct: "3" })).toEqual({ ok: true, value: { kind: "target", condition: { type: "percentChange", direction: "below", pct: -3 } } });
+});
+
+test("an existing alert past its Valid until date shows its errors as soon as it opens", () => {
+  expect(showErrorsAtOpen(formFromRule(rule({ type: "price", direction: "above", threshold: 100 }, { validUntil: "2026-12-20" })), TODAY)).toBe(true);
+  expect(showErrorsAtOpen(formFromRule(rule({ type: "price", direction: "above", threshold: 100 }, { validUntil: "2026-12-31" })), TODAY)).toBe(false);
+  expect(showErrorsAtOpen(formFromRule(undefined), TODAY)).toBe(false);
 });

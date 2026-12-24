@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ConditionType, MaPeriod } from "@/alerts/conditions";
-import { CONDITION_LABEL, formFromRule, readRuleForm, type RuleForm } from "@/alerts/rule-form";
+import { CONDITION_LABEL, formFromRule, readRuleForm, showErrorsAtOpen, type RuleForm } from "@/alerts/rule-form";
 import { createRule, defaultDirection, isAlreadyPast, priceFromNow } from "@/alerts/rules";
 import { getInstrument } from "@/data/catalog";
 import { formatINR } from "@/domain/money";
@@ -34,6 +34,8 @@ export function RuleEditor({ instrumentId, rule, defaults, onClose }: { instrume
   const firstRef = useRef<HTMLSelectElement>(null);
   const [form, setForm] = useState<RuleForm>(() => formFromRule(rule, defaults));
   const [touched, setTouched] = useState(false);
+  // An alert that opens already invalid (past its Valid until date) says why straight away.
+  const invalidAtOpen = rule !== undefined && showErrorsAtOpen(formFromRule(rule), today);
   const set = (patch: Partial<RuleForm>) => setForm((f) => ({ ...f, ...patch }));
 
   useEffect(() => {
@@ -43,7 +45,7 @@ export function RuleEditor({ instrumentId, rule, defaults, onClose }: { instrume
   }, []);
 
   const read = readRuleForm(form, today);
-  const errors = read.ok || !touched ? {} : read.errors;
+  const errors = read.ok || !(touched || invalidAtOpen) ? {} : read.errors;
   const past = read.ok && quote !== undefined && isAlreadyPast(read.value.condition, quote, ctx);
   const symbol = getInstrument(instrumentId)?.symbol ?? instrumentId;
   const words = DIRECTION_WORDS[form.type] ?? ["Above", "Below"];
@@ -70,7 +72,11 @@ export function RuleEditor({ instrumentId, rule, defaults, onClose }: { instrume
         className={field}
         inputMode="decimal"
         value={form[k]}
-        onChange={(e) => set({ [k]: e.target.value })}
+        onChange={(e) => {
+          const v = e.target.value;
+          // Typing a minus in the % field means a fall: keep the radio in step with what will be saved.
+          set(k === "pct" && /^\s*[-−]/.test(v) ? { pct: v, direction: "below" } : { [k]: v });
+        }}
         onBlur={() => setTouched(true)}
         aria-invalid={!!errors[k]}
         aria-describedby={errors[k] ? `rule-${k}-err` : undefined}

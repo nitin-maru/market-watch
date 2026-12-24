@@ -506,3 +506,17 @@ test("bulk actions before ready do nothing", async () => {
   await started;
   expect(s.getState().rules.map((r) => [r.id, r.enabled])).toEqual([["r1", true]]);
 });
+
+test("a repeating rule that re-arms after its cooldown is shown (and saved) as watching again", async () => {
+  const { s, provider, repo, c, q } = await setup();
+  s.add("NSE:TCS");
+  s.saveRule(rule({ repeat: { cooldownMinutes: 5 } }));
+  provider.emit(q("NSE:TCS", 100));
+  provider.emit(q("NSE:TCS", 106));
+  expect(s.getState().rules[0].firedAt).toBeDefined();
+  c.advance(6 * 60_000);
+  provider.emit(q("NSE:TCS", 107)); // cooldown over: re-arms, needs a fresh crossing
+  expect(s.getState().rules[0].firedAt).toBeUndefined();
+  expect((await repo.loadAll()).rules[0].firedAt).toBeUndefined();
+  expect(s.getState().history.length).toBe(1);
+});

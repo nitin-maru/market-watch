@@ -58,7 +58,7 @@ const number = (s: string) => {
 export function readRuleForm(f: RuleForm, today: string): { ok: true; value: Value } | { ok: false; errors: Errors } {
   const errors: Errors = {};
   let condition: Condition | undefined;
-  const d = f.direction;
+  let d = f.direction;
   switch (f.type) {
     case "price": {
       const p = parseRupees(f.price);
@@ -67,7 +67,10 @@ export function readRuleForm(f: RuleForm, today: string): { ok: true; value: Val
       break;
     }
     case "percentChange": {
-      const n = Math.abs(number(f.pct));
+      const typed = number(f.pct.replace("−", "-"));
+      // A typed sign wins over the radio: "-3" is always a fall, never a silent "rises 3%".
+      if (typed < 0) d = "below";
+      const n = Math.abs(typed);
       if (Number.isFinite(n) && n > 0 && n <= (d === "below" ? 100 : 10_000)) condition = { type: "percentChange", direction: d, pct: d === "below" ? -n : n };
       else errors.pct = "Enter a percentage like 2 or 2.5";
       break;
@@ -98,4 +101,9 @@ export function readRuleForm(f: RuleForm, today: string): { ok: true; value: Val
   if (f.validUntil) value.validUntil = f.validUntil;
   if (f.repeat) value.repeat = { cooldownMinutes: Number(f.repeat) as RepeatMinutes };
   return { ok: true, value };
+}
+
+/** An alert opened for editing that is already invalid (e.g. past its Valid until date) shows why at once, not only after Save. */
+export function showErrorsAtOpen(f: RuleForm, today: string): boolean {
+  return !!f.validUntil && !readRuleForm(f, today).ok;
 }

@@ -178,8 +178,13 @@ export function createSession({ provider, openRepository, now = () => new Date()
     if (!canAct() || !watched.has(q.instrumentId)) return;
     const at = now();
     quotes.set(q);
+    const before = rules;
     const out = processTick(rules, q, at, ctxFor);
     rules = out.rules;
+    // A repeating rule whose cooldown passed was re-armed: save it and show it as watching again.
+    const rearmed = out.changed.filter((r) => !r.firedAt && before.find((b) => b.id === r.id)?.firedAt);
+    for (const r of rearmed) persist(repo?.putRule(r));
+    if (rearmed.length && !out.events.length) setState({ rules });
     if (out.events.length) {
       for (const r of out.changed) if (r.firedAt) persist(repo?.putRule(r));
       for (const e of out.events) persist(repo?.addEvent(e));

@@ -616,9 +616,9 @@ bun test
 Expected result:
 
 ```
- 249 pass
+ 252 pass
  0 fail
-Ran 249 tests across 34 files.
+Ran 252 tests across 34 files.
 ```
 
 | Test file | What it checks |
