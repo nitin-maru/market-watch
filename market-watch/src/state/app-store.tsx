@@ -61,7 +61,8 @@ const EPOCH = new Date(0);
 const ACTIONS = [
   "add", "remove", "pin", "move", "setTags",
   "createList", "renameList", "deleteList", "selectList", "addSharedList",
-  "saveRule", "deleteRule", "toggleRule", "rearm", "bookmarkRule", "dismissToast",
+  "saveRule", "deleteRule", "toggleRule", "rearm", "bookmarkRule",
+  "setRulesEnabled", "deleteRules", "copyRule", "dismissToast",
   "saveNote", "setNotifications", "exportData", "importData", "resetAll",
   "saveScreen", "deleteScreen", "setMarketWatch",
 ] as const;

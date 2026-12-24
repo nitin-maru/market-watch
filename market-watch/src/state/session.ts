@@ -1,5 +1,6 @@
-import { EMPTY_CONTEXT, type Condition } from "@/alerts/conditions";
-import { applyRuleEdit, createRule, rearmRule, setRuleEnabled } from "@/alerts/rules";
+import { buildDayContext, EMPTY_CONTEXT, type Condition, type DayContext } from "@/alerts/conditions";
+import { istDate } from "@/domain/time";
+import { applyRuleEdit, copyRule as copyRuleTo, createRule, rearmRule, setRuleEnabled } from "@/alerts/rules";
 import type { AlertEvent, AlertRule, Quote, RuleKind, Watchlist, WatchlistItem } from "@/domain/types";
 import type { QuoteProvider } from "@/feed/provider";
 import { isEmptyNote, noteId, type Note, type NoteDoc } from "@/notes/note";
@@ -67,6 +68,13 @@ export type Session = {
   toggleRule(id: string, enabled: boolean): void;
   rearm(id: string): void;
   bookmarkRule(id: string, bookmarked: boolean): void;
+  /** Pause or resume several alerts at once (e.g. everything shown in a group). */
+  setRulesEnabled(ids: string[], enabled: boolean): void;
+  deleteRules(ids: string[]): void;
+  /** The same alert on another instrument; returns the new rule's id. */
+  copyRule(id: string, toInstrumentId: string): string | undefined;
+  /** Levels from completed daily candles for today (IST), built once per instrument per day. */
+  ctxFor(instrumentId: string): DayContext;
   dismissToast(id: string): void;
   // Notes and settings
   saveNote(id: string, doc: NoteDoc): void;
@@ -129,6 +137,17 @@ export function createSession({ provider, openRepository, now = () => new Date()
   let watched = new Set<string>();
   let unsubscribeFeed: (() => void) | undefined;
   const lastCached = new Map<string, number>();
+  const contexts = new Map<string, DayContext>();
+
+  const ctxFor = (id: string): DayContext => {
+    const date = istDate(now());
+    const cached = contexts.get(id);
+    if (cached?.date === date) return cached;
+    const history = provider.dailyHistory?.(id);
+    const ctx = history ? buildDayContext(history, date) : { ...EMPTY_CONTEXT, date };
+    contexts.set(id, ctx);
+    return ctx;
+  };
 
   const setState = (patch: Partial<SessionState>) => {
     state = { ...state, ...patch };
@@ -159,7 +178,7 @@ export function createSession({ provider, openRepository, now = () => new Date()
     if (!canAct() || !watched.has(q.instrumentId)) return;
     const at = now();
     quotes.set(q);
-    const out = processTick(rules, q, at, () => EMPTY_CONTEXT); // Task 6 replaces this with the day-context cache
+    const out = processTick(rules, q, at, ctxFor);
     rules = out.rules;
     if (out.events.length) {
       for (const r of out.changed) if (r.firedAt) persist(repo?.putRule(r));
@@ -331,6 +350,40 @@ export function createSession({ provider, openRepository, now = () => new Date()
     toggleRule: (id, enabled) => updateRule(id, (r) => setRuleEnabled(r, enabled)),
     rearm: (id) => updateRule(id, rearmRule),
     bookmarkRule: (id, bookmarked) => updateRule(id, (r) => ({ ...r, bookmarked })),
+    setRulesEnabled(ids, enabled) {
+      if (!canAct()) return;
+      const pick = new Set(ids);
+      const changed: AlertRule[] = [];
+      const next = rules.map((r) => {
+        if (!pick.has(r.id) || r.enabled === enabled) return r;
+        const u = setRuleEnabled(r, enabled);
+        changed.push(u);
+        return u;
+      });
+      if (!changed.length) return;
+      putRules(next);
+      for (const r of changed) persist(repo?.putRule(r));
+    },
+    deleteRules(ids) {
+      if (!canAct()) return;
+      const pick = new Set(ids);
+      const gone = rules.filter((r) => pick.has(r.id));
+      if (!gone.length) return;
+      putRules(rules.filter((r) => !pick.has(r.id)));
+      for (const r of gone) {
+        persist(repo?.deleteRule(r.id));
+        removeNote(noteId.rule(r.id));
+      }
+    },
+    copyRule(id, toInstrumentId) {
+      if (!canAct()) return undefined;
+      const src = rules.find((r) => r.id === id);
+      if (!src || src.instrumentId === toInstrumentId) return undefined;
+      const copy = copyRuleTo(src, toInstrumentId, now().toISOString(), newId());
+      putRules([...rules, copy], copy);
+      return copy.id;
+    },
+    ctxFor,
     dismissToast: (id) => setState({ toasts: state.toasts.filter((t) => t.id !== id) }),
 
     saveNote(id, doc) {

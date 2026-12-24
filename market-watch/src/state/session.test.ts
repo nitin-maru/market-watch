@@ -3,7 +3,7 @@ import { createSession } from "./session";
 import { createMemoryRepository } from "@/storage/memory-repository";
 import type { Repository, UserData } from "@/storage/types";
 import type { QuoteProvider } from "@/feed/provider";
-import type { AlertEvent, AlertRule, Quote, Watchlist } from "@/domain/types";
+import type { AlertEvent, AlertRule, Candle, Quote, Watchlist } from "@/domain/types";
 import type { NoteDoc } from "@/notes/note";
 
 const T0 = Date.parse("2026-12-22T05:00:00.000Z");
@@ -29,6 +29,12 @@ function fakeProvider() {
     resume() {},
     /** Deliver a quote even after unsubscribe, like a late network message. */
     emit: (q: Quote) => onQuote?.(q),
+    historyCalls: [] as string[],
+    /** 60 completed days closing at 100, so every average is 100 paise. */
+    dailyHistory(id: string): Candle[] {
+      p.historyCalls.push(id);
+      return Array.from({ length: 60 }, (_, i) => ({ date: new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10), open: 100, high: 101, low: 99, close: 100, volume: 1000 }));
+    },
   };
   return p;
 }
@@ -419,4 +425,84 @@ test("exportData carries saved screens; resetAll clears them", async () => {
   expect(s.exportData().settings.savedScreens?.map((x) => x.name)).toEqual(["IT"]);
   await s.resetAll();
   expect(s.getState().screens).toEqual([]);
+});
+
+// --- condition alerts and bulk actions -------------------------------------
+
+test("a percent-change rule fires through the session", async () => {
+  const repo = createMemoryRepository();
+  await repo.saveList(list("a", "Main", ["NSE:TCS"]));
+  await repo.putRule(rule({ condition: { type: "percentChange", direction: "above", pct: 2 } }));
+  const { s, provider, q, c } = await setup(repo);
+  provider.emit(q("NSE:TCS", 101));
+  c.advance(1000);
+  provider.emit(q("NSE:TCS", 103));
+  expect(s.getState().history.map((e) => [e.ruleId, e.value])).toEqual([["r1", 3]]);
+});
+
+test("day context is built once per instrument per day, and a moving-average rule uses it", async () => {
+  const repo = createMemoryRepository();
+  await repo.saveList(list("a", "Main", ["NSE:TCS"]));
+  await repo.putRule(rule({ condition: { type: "maCross", direction: "above", period: 50 } }));
+  const { s, provider, q, c } = await setup(repo);
+  for (const price of [99, 99, 98, 99, 101]) {
+    provider.emit(q("NSE:TCS", price));
+    c.advance(1000);
+  }
+  expect(provider.historyCalls).toEqual(["NSE:TCS"]);
+  expect(s.getState().history.map((e) => e.level)).toEqual([100]);
+  expect(s.ctxFor("NSE:TCS").sma[50]).toBe(100);
+  c.advance(24 * 3600 * 1000);
+  provider.emit(q("NSE:TCS", 99));
+  expect(provider.historyCalls).toEqual(["NSE:TCS", "NSE:TCS"]);
+});
+
+test("setRulesEnabled pauses only the given ids and persists them", async () => {
+  const repo = createMemoryRepository();
+  for (const id of ["r1", "r2", "r3"]) await repo.putRule(rule({ id }));
+  const { s } = await setup(repo);
+  s.setRulesEnabled(["r1", "r3"], false);
+  expect(s.getState().rules.map((r) => [r.id, r.enabled])).toEqual([["r1", false], ["r2", true], ["r3", false]]);
+  const again = await setup(repo);
+  expect(again.s.getState().rules.map((r) => r.enabled)).toEqual([false, true, false]);
+});
+
+test("deleteRules removes only the given ids and their notes", async () => {
+  const repo = createMemoryRepository();
+  for (const id of ["r1", "r2", "r3"]) await repo.putRule(rule({ id }));
+  const { s } = await setup(repo);
+  s.saveNote("rule:r1", noteDoc("one"));
+  s.saveNote("rule:r2", noteDoc("two"));
+  s.deleteRules(["r1", "r3"]);
+  expect(s.getState().rules.map((r) => r.id)).toEqual(["r2"]);
+  expect(Object.keys(s.getState().notes)).toEqual(["rule:r2"]);
+  const again = await setup(repo);
+  expect(again.s.getState().rules.map((r) => r.id)).toEqual(["r2"]);
+});
+
+test("copyRule creates a rule on the target instrument that survives reload", async () => {
+  const repo = createMemoryRepository();
+  await repo.putRule(rule({ condition: { type: "rsiLevel", direction: "below", level: 30 }, firedAt: ISO }));
+  const { s } = await setup(repo);
+  expect(s.copyRule("r1", "NSE:TCS")).toBeUndefined();
+  const id = s.copyRule("r1", "NSE:INFY");
+  expect(id).toBeString();
+  const again = await setup(repo);
+  const copy = again.s.getState().rules.find((r) => r.id === id)!;
+  expect(copy).toMatchObject({ instrumentId: "NSE:INFY", condition: { type: "rsiLevel", direction: "below", level: 30 } });
+  expect(copy.firedAt).toBeUndefined();
+});
+
+test("bulk actions before ready do nothing", async () => {
+  const repo = createMemoryRepository();
+  await repo.putRule(rule());
+  const gate = deferred();
+  const s = createSession({ provider: fakeProvider() as QuoteProvider, openRepository: async () => (await gate.promise, repo) });
+  const started = s.start();
+  s.setRulesEnabled(["r1"], false);
+  s.deleteRules(["r1"]);
+  expect(s.copyRule("r1", "NSE:INFY")).toBeUndefined();
+  gate.resolve();
+  await started;
+  expect(s.getState().rules.map((r) => [r.id, r.enabled])).toEqual([["r1", true]]);
 });
