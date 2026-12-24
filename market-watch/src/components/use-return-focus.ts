@@ -11,7 +11,9 @@ export function useReturnFocus(fallback: RefObject<HTMLElement | null>) {
   const opener = useRef<HTMLElement | null>(null);
   return {
     remember() {
-      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const active = document.activeElement;
+      // Opened from something that can't hold focus (e.g. a click on the chart canvas): use the fallback.
+      opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
     },
     restore() {
       requestAnimationFrame(() => {
