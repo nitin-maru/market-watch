@@ -46,7 +46,7 @@ function quoteAt(c: ReturnType<typeof clock>) {
 }
 
 const rule = (over: Partial<AlertRule> = {}): AlertRule => ({
-  id: "r1", instrumentId: "NSE:TCS", kind: "target", direction: "above", threshold: 105, enabled: true, bookmarked: false, createdAt: ISO, ...over,
+  id: "r1", instrumentId: "NSE:TCS", kind: "target", condition: { type: "price", direction: "above", threshold: 105 }, enabled: true, bookmarked: false, createdAt: ISO, ...over,
 });
 const list = (id: string, name: string, ids: string[], position = 0): Watchlist => ({
   id, name, position, createdAt: ISO, items: ids.map((instrumentId, i) => ({ instrumentId, pinned: false, position: i })),
@@ -77,7 +77,7 @@ test("start loads saved data, drops stale baselines and restores the active list
   await repo.saveList(list("a", "Main", ["NSE:TCS"]));
   await repo.saveList(list("b", "Banks", ["NSE:HDFCBANK"], 1));
   await repo.putSettings({ activeListId: "b" });
-  await repo.putRule(rule({ lastObserved: { price: 1, at: "x" } }));
+  await repo.putRule(rule({ lastObserved: { diff: 1, at: "x" } }));
   const { s, provider } = await setup(repo);
   const st = s.getState();
   expect(st.ready).toBe(true);
@@ -339,7 +339,7 @@ test("importData replaces everything, in storage and on screen", async () => {
   s.saveRule(rule());
   const incoming: UserData = {
     lists: [list("x", "Imported", ["NSE:INFY"])],
-    rules: [rule({ id: "r9", instrumentId: "NSE:INFY", lastObserved: { price: 1, at: "x" } })],
+    rules: [rule({ id: "r9", instrumentId: "NSE:INFY", lastObserved: { diff: 1, at: "x" } })],
     history: [],
     notes: [{ id: "instrument:NSE:INFY", doc: noteDoc("imported"), updatedAt: ISO }],
     settings: { activeListId: "x" },

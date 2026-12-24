@@ -1,3 +1,5 @@
+import type { Condition } from "@/alerts/conditions";
+
 // All prices and thresholds are integer paise (₹1 = 100).
 export type Exchange = "NSE" | "BSE";
 
@@ -32,16 +34,19 @@ export type Quote = {
 export type RuleKind = "reminder" | "target" | "stopLoss";
 export type Direction = "above" | "below";
 
+export type RepeatMinutes = 5 | 15 | 60 | 1440;
+
 export type AlertRule = {
   id: string;
   instrumentId: string;
   kind: RuleKind;
-  direction: Direction;
-  threshold: number;
+  condition: Condition;
   enabled: boolean;
   bookmarked: boolean;
   createdAt: string;
-  lastObserved?: { price: number; at: string };
+  validUntil?: string; // YYYY-MM-DD in IST, inclusive
+  repeat?: { cooldownMinutes: RepeatMinutes };
+  lastObserved?: { diff: number; at: string }; // value − level at the last reading (not persisted across loads)
   firedAt?: string;
 };
 
@@ -67,8 +72,9 @@ export type AlertEvent = {
   ruleId: string;
   instrumentId: string;
   kind: RuleKind;
-  direction: Direction;
-  threshold: number;
+  condition: Condition;
+  value: number; // what was measured (price, %, RSI, volume multiple)
+  level: number; // the level it crossed
   price: number;
   at: string;
 };

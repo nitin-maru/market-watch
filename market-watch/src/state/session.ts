@@ -1,3 +1,4 @@
+import { EMPTY_CONTEXT } from "@/alerts/conditions";
 import { applyRuleEdit, createRule, rearmRule, setRuleEnabled } from "@/alerts/rules";
 import type { AlertEvent, AlertRule, Direction, Quote, RuleKind, Watchlist, WatchlistItem } from "@/domain/types";
 import type { QuoteProvider } from "@/feed/provider";
@@ -158,7 +159,7 @@ export function createSession({ provider, openRepository, now = () => new Date()
     if (!canAct() || !watched.has(q.instrumentId)) return;
     const at = now();
     quotes.set(q);
-    const out = processTick(rules, q, at);
+    const out = processTick(rules, q, at, () => EMPTY_CONTEXT); // Task 6 replaces this with the day-context cache
     rules = out.rules;
     if (out.events.length) {
       for (const r of out.changed) if (r.firedAt) persist(repo?.putRule(r));
